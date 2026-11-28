@@ -168,7 +168,9 @@ class GameMenuAccessibilityService : AccessibilityService() {
     override fun onKeyEvent(event: KeyEvent): Boolean {
         val key = event.keyCode
         if (nativeRecentsMode) {
-            if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount > 0) return true
+            // Não bloquear ACTION_UP nem repetições: o seletor nativo do Android precisa
+            // receber o ciclo completo das teclas para manter foco e navegação do controle.
+            if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount > 0) return false
             when (key) {
                 KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_DPAD_UP -> {
                     swipeAwayFocusedRecentTask()
@@ -178,6 +180,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
                     nativeRecentsMode = false
                     return false
                 }
+                // A, direcional lateral e demais teclas pertencem ao seletor nativo.
                 else -> return false
             }
         }
@@ -193,10 +196,11 @@ class GameMenuAccessibilityService : AccessibilityService() {
             }
         }
         if (isHome && overlay == null && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-            // Pergunta ao Android qual janela está ativa agora, em vez de confiar só nos eventos (que às vezes não chegam).
+            // Atualiza o pacote quando possível; a Home do próprio QPlay também deve abrir o menu.
             refreshForeground()
         }
-        if (isHome && isSupportedEmulator(foregroundPackage)) {
+        val qplayHome = isQPlayHome()
+        if (isHome && (isSupportedEmulator(foregroundPackage) || qplayHome)) {
             // HOME abre o menu; com o menu aberto, HOME de novo fecha.
             // Alguns controles mandam mais de um código por aperto: ignora repetições em menos de meio segundo.
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
@@ -211,6 +215,10 @@ class GameMenuAccessibilityService : AccessibilityService() {
         if (overlay != null) return handleOverlayKey(key, event.action)
         return false
     }
+
+    /** Confirma a Home do QPlay sem apagar o último emulador conhecido em segundo plano. */
+    private fun isQPlayHome(): Boolean =
+        runCatching { rootInActiveWindow?.packageName?.toString() == packageName }.getOrDefault(false)
 
     /** Janela realmente ativa agora (precisa da permissão de ler a tela; sem ela, vale o último estado conhecido). */
     private fun refreshForeground() {
@@ -392,12 +400,22 @@ class GameMenuAccessibilityService : AccessibilityService() {
         val dm = resources.displayMetrics
         val panelWidth = maxOf((dm.widthPixels * 0.36f).toInt(), dp(270)).coerceAtMost(dm.widthPixels)
 
-        mainItems = listOf(
-            MenuItem("Continuar jogo") { hideMenu() },
-            MenuItem("Apps abertos") { showApps() },
-            MenuItem("Biblioteca QPlay") { goToLibrary() },
-            MenuItem("Encerrar jogo e voltar") { endGame() }
-        )
+        val openedFromQPlayHome = isQPlayHome() && !isSupportedEmulator(foregroundPackage)
+        mainItems = if (openedFromQPlayHome) {
+            listOf(
+                MenuItem("Continuar") { hideMenu() },
+                MenuItem("Apps abertos") { showApps() },
+                MenuItem("Biblioteca QPlay") { hideMenu() },
+                MenuItem("Voltar à biblioteca") { hideMenu() }
+            )
+        } else {
+            listOf(
+                MenuItem("Continuar jogo") { hideMenu() },
+                MenuItem("Apps abertos") { showApps() },
+                MenuItem("Biblioteca QPlay") { goToLibrary() },
+                MenuItem("Encerrar jogo e voltar") { endGame() }
+            )
+        }
 
         val root = FrameLayout(this).apply {
             setBackgroundColor(0xCC000000.toInt())
