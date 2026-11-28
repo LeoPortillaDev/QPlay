@@ -77,6 +77,8 @@ class GameMenuAccessibilityService : AccessibilityService() {
     private var cardViews: List<LinearLayout> = emptyList()
     private var cardPackages: List<String> = emptyList()
     private var appsSelected = 0
+    // Evita comandos repetidos de fechamento no mesmo cartao.
+    private var closingPackage: String? = null
     private var appsStrip: View? = null
     private var appsScroll: android.widget.HorizontalScrollView? = null
     private var appsRow: LinearLayout? = null
@@ -636,21 +638,40 @@ class GameMenuAccessibilityService : AccessibilityService() {
         runCatching { startActivity(intent) }
     }
 
-    /** Fecha o app escolhido: Informações do app > Forçar parada, ou o método simples se a permissão não estiver ativa. */
+    /**
+     * Fecha somente o cartao selecionado. Os demais emuladores continuam em segundo plano,
+     * permitindo alternar entre Lemon e Peanuts sem encerrar a outra sessao.
+     */
     private fun closeSelectedApp() {
         val pkg = cardPackages.getOrNull(appsSelected) ?: return
-        recentApps.remove(pkg)
+        if (closingPackage != null) return
+        closingPackage = pkg
+
+        cardViews.getOrNull(appsSelected)?.findViewWithTag<TextView>("closeHint")?.apply {
+            text = "Fechando..."
+            visibility = View.VISIBLE
+        }
+
         if (pkg == foregroundPackage) foregroundPackage = null
-        if (prefs.getString("dirty_pkg", null) == pkg) prefs.edit().remove("dirty_pkg").apply()
-        hideMenu()
+        if (prefs.getString("dirty_pkg", null) == pkg) {
+            prefs.edit().remove("dirty_pkg").apply()
+        }
+
         if (canForceStop()) {
-            forceStop(pkg) { }
+            // A parada forcada atua apenas no pacote escolhido, sem encerrar os outros emuladores.
+            forceStop(pkg) {
+                recentApps.remove(pkg)
+                closingPackage = null
+            }
         } else {
-            runCatching { (getSystemService(ACTIVITY_SERVICE) as ActivityManager).killBackgroundProcesses(pkg) }
+            runCatching {
+                (getSystemService(ACTIVITY_SERVICE) as ActivityManager).killBackgroundProcesses(pkg)
+            }
+            recentApps.remove(pkg)
+            closingPackage = null
             openLibrary()
         }
     }
-
     /* ------------------------ Ações do menu ------------------------ */
 
     private fun openLibrary() {
