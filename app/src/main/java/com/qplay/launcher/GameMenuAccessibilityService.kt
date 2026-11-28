@@ -63,6 +63,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
     private var cover: View? = null
     private var coverShownAt = 0L
     private var lastHomeAt = 0L
+    private var lastHomeDownAt = 0L
     private var windowManager: WindowManager? = null
     private var selected = 0
     private var lastAxisX = 0
@@ -211,6 +212,10 @@ class GameMenuAccessibilityService : AccessibilityService() {
         val isHome = key == KeyEvent.KEYCODE_HOME ||
             key == KeyEvent.KEYCODE_BUTTON_MODE ||
             key == KeyEvent.KEYCODE_MENU
+        if (isHome && event.action == KeyEvent.ACTION_UP) {
+            ServiceDiag.lastKey = "${KeyEvent.keyCodeToString(key)} (soltar) · dispositivo ${event.deviceId}"
+            ServiceDiag.lastKeyAt = System.currentTimeMillis()
+        }
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
             ServiceDiag.lastKey = "${KeyEvent.keyCodeToString(key)} · dispositivo ${event.deviceId}"
             ServiceDiag.lastKeyAt = System.currentTimeMillis()
@@ -227,8 +232,12 @@ class GameMenuAccessibilityService : AccessibilityService() {
         if (isHome && (isSupportedEmulator(foregroundPackage) || qplayHome)) {
             // HOME abre o menu; com o menu aberto, HOME de novo fecha.
             // Alguns controles mandam mais de um código por aperto: ignora repetições em menos de meio segundo.
-            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                val now = System.currentTimeMillis()
+            val now = System.currentTimeMillis()
+            if (event.action == KeyEvent.ACTION_DOWN) lastHomeDownAt = now
+            // Alguns controles só entregam o "soltar" do botão HOME: se não veio o DOWN, vale o UP.
+            val trigger = (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) ||
+                (event.action == KeyEvent.ACTION_UP && now - lastHomeDownAt > 1500)
+            if (trigger) {
                 if (now - lastHomeAt > 450) {
                     lastHomeAt = now
                     if (overlay != null) hideMenu() else showMenu()
@@ -273,13 +282,13 @@ class GameMenuAccessibilityService : AccessibilityService() {
      * Fecha tudo pelos apps recentes (botão "Fechar tudo", por baixo do aviso) e volta à biblioteca.
      * O QPlay também é fechado pelo Android e reaberto em seguida; nada se perde (tudo fica salvo).
      */
-    private fun closeAllExceptFrontend() {
+    private fun closeAllExceptFrontend(message: String = "Fechando os apps…") {
         if (!canSwipe()) {
             android.widget.Toast.makeText(this, "Desligue e ligue o serviço do QPlay em Acessibilidade (nova permissão).", android.widget.Toast.LENGTH_LONG).show()
             return
         }
         hideMenu()
-        showCover("Fechando os apps…", touchable = false)
+        showCover(message, touchable = false)
         nativeRecentsMode = false
         val opened = runCatching { performGlobalAction(GLOBAL_ACTION_RECENTS) }.getOrDefault(false)
         if (!opened) {
@@ -902,6 +911,18 @@ class GameMenuAccessibilityService : AccessibilityService() {
     }
 
     private fun endGame() {
+        // Mesmo comando do "Fechar tudo" da biblioteca (que já funciona), com o aviso de encerramento.
+        hideMenu()
+        foregroundPackage = null
+        prefs.edit().remove("dirty_pkg").apply()
+        if (canSwipe()) {
+            closeAllExceptFrontend("Encerrando o jogo…")
+            return
+        }
+        endGameLegacy()
+    }
+
+    private fun endGameLegacy() {
         // Se o serviço já "esqueceu" o emulador, usa o último que o QPlay abriu.
         val emulator = foregroundPackage ?: prefs.getString("last_emulator_pkg", null)
         hideMenu()
