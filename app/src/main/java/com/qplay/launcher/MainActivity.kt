@@ -1056,7 +1056,7 @@ class MainActivity : ComponentActivity() {
                 SwitchCircleButton(Icons.Rounded.Apps, "Aplicativos", SwitchColors.Red, dock, labelSize, onApps, onFocusedChange = dockFocusChanged(0))
                 SwitchCircleButton(Icons.Rounded.FolderOpen, "Pasta de jogos", SwitchColors.Orange, dock, labelSize, onPickFolder, onFocusedChange = dockFocusChanged(1))
                 SwitchCircleButton(Icons.Rounded.Refresh, "Atualizar", SwitchColors.Blue, dock, labelSize, onRefresh, onFocusedChange = dockFocusChanged(2))
-                SwitchCircleButton(Icons.Rounded.SportsEsports, "Peanuts", SwitchColors.Gray, dock, labelSize, onPeanuts, onFocusedChange = dockFocusChanged(3))
+                SwitchCircleButton(Icons.Rounded.SportsEsports, "", SwitchColors.Gray, dock, labelSize, onPeanuts, onFocusedChange = dockFocusChanged(3))
                 SwitchCircleButton(Icons.Rounded.Accessibility, "Controles e acessibilidade", SwitchColors.Gray, dock, labelSize, onControls, onFocusedChange = dockFocusChanged(6))
                 SwitchCircleButton(Icons.Rounded.Settings, "Configurações", SwitchColors.Gray, dock, labelSize, onSettings, onFocusedChange = dockFocusChanged(4))
                 SwitchCircleButton(Icons.Rounded.PowerSettingsNew, "Sair", SwitchColors.Gray, dock, labelSize, onQuit, onFocusedChange = dockFocusChanged(5))

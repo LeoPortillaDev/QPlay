@@ -80,6 +80,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
     // Evita comandos repetidos de fechamento no mesmo cartao.
     private var closingPackage: String? = null
     private var nativeRecentsMode = false
+    private var recentsSince = 0L
     private var appsStrip: View? = null
     private var appsScroll: android.widget.HorizontalScrollView? = null
     private var appsRow: LinearLayout? = null
@@ -167,7 +168,17 @@ class GameMenuAccessibilityService : AccessibilityService() {
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
         val key = event.keyCode
-        if (nativeRecentsMode) {
+        if (nativeRecentsMode && recentsActive()) {
+            // HOME (ou START) no seletor de apps: sai dele e volta para a biblioteca do QPlay.
+            if (key == KeyEvent.KEYCODE_HOME || key == KeyEvent.KEYCODE_BUTTON_MODE ||
+                key == KeyEvent.KEYCODE_MENU || key == KeyEvent.KEYCODE_BUTTON_START
+            ) {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                    nativeRecentsMode = false
+                    openLibrary()
+                }
+                return true
+            }
             // Não bloquear ACTION_UP nem repetições: o seletor nativo do Android precisa
             // receber o ciclo completo das teclas para manter foco e navegação do controle.
             if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount > 0) return false
@@ -214,6 +225,41 @@ class GameMenuAccessibilityService : AccessibilityService() {
         }
         if (overlay != null) return handleOverlayKey(key, event.action)
         return false
+    }
+
+    /**
+     * O modo "seletor de apps" só vale enquanto o seletor está mesmo na tela. Antes ele só era desligado pelo B;
+     * se você saísse por outro caminho, o HOME deixava de funcionar e o direcional para cima disparava gestos sozinho.
+     */
+    private fun recentsActive(): Boolean {
+        if (!nativeRecentsMode) return false
+        if (System.currentTimeMillis() - recentsSince > 120_000L) {
+            nativeRecentsMode = false
+            return false
+        }
+        val active = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull()
+        val left = active != null &&
+            (active == packageName || isSupportedEmulator(active) ||
+                (!isSystemPackage(active) && !active.contains("launcher", ignoreCase = true)))
+        if (left) {
+            nativeRecentsMode = false
+            return false
+        }
+        return true
+    }
+
+    /** Depois de fechar um cartão: se não sobrou nenhum app no seletor, volta para a biblioteca. */
+    private fun afterRecentsSwipe() {
+        if (!nativeRecentsMode) return
+        val root = runCatching { rootInActiveWindow }.getOrNull()
+        val labels = listOf("Fechar tudo", "Limpar tudo", "Close all", "Clear all")
+        val hasCards = root != null && labels.any { label ->
+            root.findAccessibilityNodeInfosByText(label)?.isNotEmpty() == true
+        }
+        if (!hasCards) {
+            nativeRecentsMode = false
+            openLibrary()
+        }
     }
 
     /** Confirma a Home do QPlay sem apagar o último emulador conhecido em segundo plano. */
@@ -590,6 +636,12 @@ class GameMenuAccessibilityService : AccessibilityService() {
     private fun showApps() {
         hideMenu()
         nativeRecentsMode = true
+        recentsSince = System.currentTimeMillis()
+        android.widget.Toast.makeText(
+            this,
+            "X ou Cima: fechar app   A: abrir   HOME ou Start: voltar ao QPlay",
+            android.widget.Toast.LENGTH_LONG
+        ).show()
         val opened = runCatching { performGlobalAction(GLOBAL_ACTION_RECENTS) }.getOrDefault(false)
         if (!opened) {
             nativeRecentsMode = false
@@ -633,6 +685,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
             dispatchGesture(gesture, object : GestureResultCallback() {
                 override fun onCompleted(gestureDescription: android.accessibilityservice.GestureDescription?) {
                     ServiceDiag.forceStop = "gesto de fechar enviado ao Android"
+                    handler.postDelayed({ afterRecentsSwipe() }, 1200)
                 }
                 override fun onCancelled(gestureDescription: android.accessibilityservice.GestureDescription?) {
                     ServiceDiag.forceStop = "Android cancelou o gesto"
@@ -823,13 +876,20 @@ class GameMenuAccessibilityService : AccessibilityService() {
                     ServiceDiag.forceStop = if (stage == 0) "não achei o botão Forçar parada" else "não achei a confirmação"
                     finished = true
                 }
-                if (finished) finishForceStop(done) else handler.postDelayed(this, 180)
+                if (finished) finishForceStop(pkg, done) else handler.postDelayed(this, 180)
             }
         }
         handler.postDelayed(tick, 500)
     }
 
-    private fun finishForceStop(done: () -> Unit) {
+    private fun finishForceStop(pkg: String, done: () -> Unit) {
+        val result = ServiceDiag.forceStop
+        val ok = result == "concluída" || result.startsWith("botão desativado")
+        if (!ok) {
+            // Mostra o motivo na hora e tenta o método simples como reserva.
+            android.widget.Toast.makeText(this, "Não consegui encerrar o app: $result", android.widget.Toast.LENGTH_LONG).show()
+            runCatching { (getSystemService(ACTIVITY_SERVICE) as ActivityManager).killBackgroundProcesses(pkg) }
+        }
         performGlobalAction(GLOBAL_ACTION_BACK)
         handler.postDelayed({
             val intent = Intent(this, MainActivity::class.java).apply {
