@@ -79,6 +79,8 @@ class GameMenuAccessibilityService : AccessibilityService() {
     private var appsSelected = 0
     // Evita comandos repetidos de fechamento no mesmo cartao.
     private var closingPackage: String? = null
+    // Indica que a tela nativa de recentes foi aberta pelo menu QPlay.
+    private var nativeRecentsMode = false
     private var appsStrip: View? = null
     private var appsScroll: android.widget.HorizontalScrollView? = null
     private var appsRow: LinearLayout? = null
@@ -166,6 +168,21 @@ class GameMenuAccessibilityService : AccessibilityService() {
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
         val key = event.keyCode
+        if (nativeRecentsMode) {
+            if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount > 0) return true
+            when (key) {
+                KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_DPAD_UP -> {
+                    swipeAwayFocusedRecentTask()
+                    return true
+                }
+                KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
+                    nativeRecentsMode = false
+                    return false
+                }
+                // Esquerda/direita e A ficam com o Android: navegam/abrem o cartão nativo selecionado.
+                else -> return false
+            }
+        }
         val isHome = key == KeyEvent.KEYCODE_HOME ||
             key == KeyEvent.KEYCODE_BUTTON_MODE ||
             key == KeyEvent.KEYCODE_MENU
@@ -551,7 +568,75 @@ class GameMenuAccessibilityService : AccessibilityService() {
         while (recentApps.size > 8) recentApps.removeAt(recentApps.lastIndex)
     }
 
+    /**
+     * Abre a tela real de aplicativos recentes do Android. O menu lateral QPlay continua sendo a tela principal.
+     */
     private fun showApps() {
+        hideMenu()
+        nativeRecentsMode = true
+        val opened = runCatching { performGlobalAction(GLOBAL_ACTION_RECENTS) }.getOrDefault(false)
+        if (!opened) {
+            nativeRecentsMode = false
+            handler.post { showMenu() }
+            ServiceDiag.forceStop = "Android nao abriu a tela de recentes"
+        }
+    }
+
+    /**
+     * Simula o gesto de arrastar para cima o cartão atualmente focado na tela nativa de recentes.
+     * A navegação entre cartões (esquerda/direita) e a abertura (A) continuam com o Android.
+     */
+    private fun swipeAwayFocusedRecentTask() {
+        val root = rootInActiveWindow
+        if (root == null) {
+            ServiceDiag.forceStop = "recentes sem janela acessivel"
+            return
+        }
+        val focused = findFocusedNode(root)
+        if (focused == null) {
+            ServiceDiag.forceStop = "nenhum cartao focado em recentes"
+            return
+        }
+        val bounds = android.graphics.Rect()
+        focused.getBoundsInScreen(bounds)
+        if (bounds.width() <= 0 || bounds.height() <= 0) {
+            ServiceDiag.forceStop = "cartao selecionado sem coordenadas"
+            return
+        }
+        val x = bounds.centerX().toFloat()
+        val startY = bounds.centerY().toFloat()
+        val endY = (bounds.top - dp(24)).coerceAtLeast(dp(8)).toFloat()
+        val path = android.graphics.Path().apply {
+            moveTo(x, startY)
+            lineTo(x, endY)
+        }
+        val gesture = android.accessibilityservice.GestureDescription.Builder()
+            .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path, 0, 320))
+            .build()
+        val dispatched = runCatching {
+            dispatchGesture(gesture, object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: android.accessibilityservice.GestureDescription?) {
+                    ServiceDiag.forceStop = "gesto de fechar enviado ao Android"
+                }
+                override fun onCancelled(gestureDescription: android.accessibilityservice.GestureDescription?) {
+                    ServiceDiag.forceStop = "Android cancelou o gesto de fechar"
+                }
+            }, handler)
+        }.getOrDefault(false)
+        if (!dispatched) ServiceDiag.forceStop = "nao foi possivel enviar o gesto"
+    }
+
+    private fun findFocusedNode(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        if (node.isAccessibilityFocused || node.isFocused) return AccessibilityNodeInfo.obtain(node)
+        for (index in 0 until node.childCount) {
+            val child = node.getChild(index) ?: continue
+            val found = findFocusedNode(child)
+            if (found != null) return found
+        }
+        return null
+    }
+
+
         val candidates = ArrayList<String>()
         foregroundPackage?.let { candidates.add(it) }
         recentApps.forEach { if (it !in candidates) candidates.add(it) }
