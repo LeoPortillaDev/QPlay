@@ -79,7 +79,6 @@ class GameMenuAccessibilityService : AccessibilityService() {
     private var appsSelected = 0
     // Evita comandos repetidos de fechamento no mesmo cartao.
     private var closingPackage: String? = null
-    // Indica que a tela nativa de recentes foi aberta pelo menu QPlay.
     private var nativeRecentsMode = false
     private var appsStrip: View? = null
     private var appsScroll: android.widget.HorizontalScrollView? = null
@@ -179,7 +178,6 @@ class GameMenuAccessibilityService : AccessibilityService() {
                     nativeRecentsMode = false
                     return false
                 }
-                // Esquerda/direita e A ficam com o Android: navegam/abrem o cartão nativo selecionado.
                 else -> return false
             }
         }
@@ -569,7 +567,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Abre a tela real de aplicativos recentes do Android. O menu lateral QPlay continua sendo a tela principal.
+     * Abre os aplicativos recentes nativos do Android; o menu lateral do QPlay continua sendo a tela principal.
      */
     private fun showApps() {
         hideMenu()
@@ -583,8 +581,8 @@ class GameMenuAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Simula o gesto de arrastar para cima o cartão atualmente focado na tela nativa de recentes.
-     * A navegação entre cartões (esquerda/direita) e a abertura (A) continuam com o Android.
+     * Tenta dispensar o cartão focado simulando o gesto vertical usado pelo Android.
+     * A navegação esquerda/direita e a abertura com A permanecem sob controle do Android.
      */
     private fun swipeAwayFocusedRecentTask() {
         val root = rootInActiveWindow
@@ -613,17 +611,17 @@ class GameMenuAccessibilityService : AccessibilityService() {
         val gesture = android.accessibilityservice.GestureDescription.Builder()
             .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path, 0, 320))
             .build()
-        val dispatched = runCatching {
+        val sent = runCatching {
             dispatchGesture(gesture, object : GestureResultCallback() {
                 override fun onCompleted(gestureDescription: android.accessibilityservice.GestureDescription?) {
                     ServiceDiag.forceStop = "gesto de fechar enviado ao Android"
                 }
                 override fun onCancelled(gestureDescription: android.accessibilityservice.GestureDescription?) {
-                    ServiceDiag.forceStop = "Android cancelou o gesto de fechar"
+                    ServiceDiag.forceStop = "Android cancelou o gesto"
                 }
             }, handler)
         }.getOrDefault(false)
-        if (!dispatched) ServiceDiag.forceStop = "nao foi possivel enviar o gesto"
+        if (!sent) ServiceDiag.forceStop = "nao foi possivel enviar o gesto"
     }
 
     private fun findFocusedNode(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
@@ -634,63 +632,6 @@ class GameMenuAccessibilityService : AccessibilityService() {
             if (found != null) return found
         }
         return null
-    }
-
-
-        val candidates = ArrayList<String>()
-        foregroundPackage?.let { candidates.add(it) }
-        recentApps.forEach { if (it !in candidates) candidates.add(it) }
-        cardPackages = candidates.filter { it != packageName && packageManager.getLaunchIntentForPackage(it) != null }
-        appsSelected = 0
-        val row = appsRow ?: return
-        row.removeAllViews()
-        if (cardPackages.isEmpty()) {
-            row.addView(TextView(this).apply {
-                text = "Nenhum app aberto registrado ainda."
-                setTextColor(0xFFFFFFFF.toInt())
-                textSize = 14f
-                setPadding(dp(4), dp(8), dp(4), dp(8))
-            })
-        }
-        cardViews = cardPackages.map { pkg ->
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL
-                setPadding(dp(8), dp(14), dp(8), dp(10))
-                isClickable = true
-            }
-            card.addView(android.widget.ImageView(this).apply {
-                runCatching { setImageDrawable(packageManager.getApplicationIcon(pkg)) }
-            }, LinearLayout.LayoutParams(dp(56), dp(56)))
-            card.addView(TextView(this).apply {
-                text = "X  fechar"
-                tag = "closeHint"
-                setTextColor(cAccent)
-                textSize = 11f
-                typeface = Typeface.DEFAULT_BOLD
-                gravity = Gravity.CENTER
-                visibility = View.INVISIBLE
-                setPadding(0, dp(6), 0, 0)
-            }, LinearLayout.LayoutParams(dp(92), LinearLayout.LayoutParams.WRAP_CONTENT))
-            card.addView(TextView(this).apply {
-                text = appLabel(pkg)
-                setTextColor(cInk)
-                textSize = 12f
-                gravity = Gravity.CENTER
-                maxLines = 2
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                setPadding(0, dp(8), 0, 0)
-            }, LinearLayout.LayoutParams(dp(92), LinearLayout.LayoutParams.WRAP_CONTENT))
-            card.setOnClickListener { appsSelected = cardViews.indexOf(card); openSelectedApp() }
-            row.addView(card, LinearLayout.LayoutParams(dp(108), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                rightMargin = dp(10)
-            })
-            card
-        }
-        mode = MenuMode.APPS
-        appsStrip?.visibility = View.VISIBLE
-        refreshApps()
-        refreshMain()
     }
 
     private fun leaveApps() {
