@@ -29,7 +29,7 @@
         </activity>
         <service
             android:name=".GameMenuAccessibilityService"
-            android:label="Menu de jogo do QPlay"
+            android:label="Home Menu"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
             android:exported="true">
             <intent-filter>

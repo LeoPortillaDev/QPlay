@@ -95,7 +95,7 @@ private val BackOk = listOf(ButtonHint("B", "Voltar"), ButtonHint("A", "OK"))
 /* Configurações                                                        */
 /* ================================================================== */
 
-private val SettingsCategories = listOf("Perfil", "Aparência", "Biblioteca", "Imagens", "Controles", "Sistema")
+private val SettingsCategories = listOf("Perfil", "Aparência", "Biblioteca", "Imagens", "Acessibilidade", "Sistema")
 private val AccentChoices = listOf(Color(0xFF35BCEB), Color(0xFF8B72E8), Color(0xFF56C58A), Color(0xFFE6A64A), Color(0xFFE45B68))
 
 @Composable
@@ -212,24 +212,29 @@ fun SettingsPage(
                         )
                         SwitchButton("Limpar cache do catálogo", onClearCatalog, icon = Icons.Rounded.Delete)
                     }
-                    "Controles" -> {
+                    "Acessibilidade" -> {
                         Text(
-                            "Menu rápido durante os jogos. Ao ativar a acessibilidade, o QPlay poderá reconhecer o botão HOME sobre os emuladores compatíveis e impedir que ele saia para a tela inicial do Android.",
+                            "Home Menu: menu rápido do botão HOME do controle durante os jogos (continuar, fechar jogo, apps abertos). Para funcionar, ative o Home Menu na acessibilidade do Android. Siga os 3 passos:",
                             color = SwitchColors.Muted, fontSize = body
                         )
+                        Text(
+                            "Passo 1 — Abra a Acessibilidade, entre em “Aplicativos instalados” (ou “Serviços”) e toque em Home Menu. O Android vai avisar que a configuração está restrita; pode voltar.",
+                            color = SwitchColors.Ink, fontSize = (u.value * 0.028f).sp
+                        )
+                        SwitchButton("1. Abrir Acessibilidade", onAccessibilitySettings)
+                        Text(
+                            "Passo 2 — Abra as informações do app, toque nos três pontinhos (⋮) no canto e escolha “Permitir configurações restritas”.",
+                            color = SwitchColors.Ink, fontSize = (u.value * 0.028f).sp
+                        )
+                        SwitchButton("2. Permitir configurações restritas", onRestrictedSettings)
+                        Text(
+                            "Passo 3 — Volte à Acessibilidade, toque em Home Menu, ligue o interruptor e confirme em Permitir.",
+                            color = SwitchColors.Ink, fontSize = (u.value * 0.028f).sp
+                        )
                         SwitchButton(
-                            if (accessibilityEnabled) "Serviço do QPlay ativado" else "Ativar serviço do QPlay",
+                            if (accessibilityEnabled) "3. Home Menu ativado" else "3. Abrir Acessibilidade e ligar o Home Menu",
                             onAccessibilitySettings,
                             primary = accessibilityEnabled
-                        )
-                        Text(
-                            "Nas configurações de acessibilidade, encontre Menu de jogo do QPlay e ative. Não é necessário instalar outro aplicativo.",
-                            color = SwitchColors.Muted, fontSize = (u.value * 0.026f).sp
-                        )
-                        SwitchButton("Permitir configurações restritas", onRestrictedSettings)
-                        Text(
-                            "Se o Android bloquear a ativação (app instalado fora da loja), abra aqui as informações do QPlay, toque nos três pontinhos (⋮) e escolha “Permitir configurações restritas”. Depois volte e ative o serviço.",
-                            color = SwitchColors.Muted, fontSize = (u.value * 0.026f).sp
                         )
                         SwitchButton(
                             if (gameMenuEnabled) "Menu do jogo pelo botão HOME: ligado" else "Menu do jogo pelo botão HOME: desligado",
@@ -237,7 +242,7 @@ fun SettingsPage(
                             primary = gameMenuEnabled
                         )
                         Text(
-                            "Desligado, o QPlay não intercepta nenhuma tecla do controle. Se algum jogo deixar de reconhecer o controle, desligue para testar.",
+                            "Desligado, o Home Menu não intercepta nenhuma tecla do controle. Se algum jogo deixar de reconhecer o controle, desligue para testar.",
                             color = SwitchColors.Muted, fontSize = (u.value * 0.026f).sp
                         )
                         SwitchButton(
@@ -258,7 +263,7 @@ fun SettingsPage(
                             if (forceStopReady)
                                 "Antes de abrir outro jogo no Peanuts, o QPlay toca em Forçar parada nas informações do app (você verá a tela por ~2 s). Resolve o erro “this process runs the host of…”."
                             else
-                                "Para usar, desligue e ligue de novo o serviço do QPlay em Acessibilidade (ele ganhou a permissão de ler a tela). Enquanto isso, o QPlay usa o método simples.",
+                                "Para usar, desligue e ligue de novo o Home Menu em Acessibilidade (ele ganhou a permissão de ler a tela). Enquanto isso, o QPlay usa o método simples.",
                             color = SwitchColors.Muted, fontSize = (u.value * 0.026f).sp
                         )
                         var diag by remember { mutableStateOf("") }

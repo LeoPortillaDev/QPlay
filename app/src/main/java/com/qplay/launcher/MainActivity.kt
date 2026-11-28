@@ -698,8 +698,8 @@ class MainActivity : ComponentActivity() {
                 if (ev.type == KeyEventType.KeyUp) onBackPressedDispatcher.onBackPressed()
                 true
             } else if (ev.key == Key.ButtonSelect && screen == Screen.Home && keyboard == null) {
-                // Botão "−" do controle na tela inicial: atalho direto para Configurações > Controles.
-                if (ev.type == KeyEventType.KeyUp) { settingsCategory = "Controles"; screen = Screen.Settings }
+                // Botão "−" do controle na tela inicial: atalho direto para Configurações > Acessibilidade.
+                if (ev.type == KeyEventType.KeyUp) { settingsCategory = "Acessibilidade"; screen = Screen.Settings }
                 true
             } else false
         }) {
@@ -729,7 +729,7 @@ class MainActivity : ComponentActivity() {
                     onRefresh = refresh,
                     onApps = { screen = Screen.Apps },
                     onPeanuts = { toast(if (peanuts != null) "Peanuts conectado ($peanuts)" else "Peanuts não detectado neste aparelho") },
-                    onControls = { settingsCategory = "Controles"; screen = Screen.Settings },
+                    onControls = { settingsCategory = "Acessibilidade"; screen = Screen.Settings },
                     onSettings = { screen = Screen.Settings },
                     onQuit = { finish() }
                 )
@@ -1056,8 +1056,7 @@ class MainActivity : ComponentActivity() {
                 SwitchCircleButton(Icons.Rounded.Apps, "Aplicativos", SwitchColors.Red, dock, labelSize, onApps, onFocusedChange = dockFocusChanged(0))
                 SwitchCircleButton(Icons.Rounded.FolderOpen, "Pasta de jogos", SwitchColors.Orange, dock, labelSize, onPickFolder, onFocusedChange = dockFocusChanged(1))
                 SwitchCircleButton(Icons.Rounded.Refresh, "Atualizar", SwitchColors.Blue, dock, labelSize, onRefresh, onFocusedChange = dockFocusChanged(2))
-                SwitchCircleButton(Icons.Rounded.SportsEsports, "", SwitchColors.Gray, dock, labelSize, onPeanuts, onFocusedChange = dockFocusChanged(3))
-                SwitchCircleButton(Icons.Rounded.Accessibility, "Controles e acessibilidade", SwitchColors.Gray, dock, labelSize, onControls, onFocusedChange = dockFocusChanged(6))
+                SwitchCircleButton(Icons.Rounded.Accessibility, "Acessibilidade", SwitchColors.Gray, dock, labelSize, onControls, onFocusedChange = dockFocusChanged(6))
                 SwitchCircleButton(Icons.Rounded.Settings, "Configurações", SwitchColors.Gray, dock, labelSize, onSettings, onFocusedChange = dockFocusChanged(4))
                 SwitchCircleButton(Icons.Rounded.PowerSettingsNew, "Sair", SwitchColors.Gray, dock, labelSize, onQuit, onFocusedChange = dockFocusChanged(5))
             }
