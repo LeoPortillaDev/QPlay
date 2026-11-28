@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiOff
@@ -110,7 +111,7 @@ fun Modifier.gamepadA(onClick: () -> Unit): Modifier = this.onKeyEvent { ev ->
 /* Barra de status: relógio, Wi-Fi e bateria                            */
 /* ------------------------------------------------------------------ */
 
-private data class SystemStatus(val time: String, val ampm: String, val battery: Float, val online: Boolean)
+private data class SystemStatus(val time: String, val ampm: String, val battery: Float, val online: Boolean, val charging: Boolean = false)
 
 private fun readStatus(context: Context): SystemStatus {
     val use24h = android.text.format.DateFormat.is24HourFormat(context)
@@ -118,7 +119,9 @@ private fun readStatus(context: Context): SystemStatus {
     val time = SimpleDateFormat(if (use24h) "HH:mm" else "h:mm", Locale.getDefault()).format(now)
     val ampm = if (use24h) "" else SimpleDateFormat("a", Locale.getDefault()).format(now).uppercase()
 
-    val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let {
+    val batteryIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+    val charging = (batteryIntent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+    val battery = batteryIntent?.let {
         val level = it.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = it.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
         if (level >= 0 && scale > 0) level / scale.toFloat() else 1f
@@ -130,7 +133,7 @@ private fun readStatus(context: Context): SystemStatus {
         caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
     } catch (_: Exception) { true }
 
-    return SystemStatus(time, ampm, battery, online)
+    return SystemStatus(time, ampm, battery, online, charging)
 }
 
 /** [unit] = altura da tela. Todos os tamanhos são proporcionais a ela, como no console. */
@@ -141,7 +144,7 @@ fun SwitchStatusBar(unit: Dp, modifier: Modifier = Modifier) {
     LaunchedEffect(Unit) {
         while (true) {
             status = readStatus(context)
-            delay(15_000)
+            delay(4_000)
         }
     }
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
@@ -164,6 +167,15 @@ fun SwitchStatusBar(unit: Dp, modifier: Modifier = Modifier) {
             modifier = Modifier.size(unit * 0.065f)
         )
         Spacer(Modifier.width(unit * 0.04f))
+        if (status.charging) {
+            Icon(
+                Icons.Rounded.Bolt,
+                contentDescription = "Carregando",
+                tint = SwitchColors.Teal,
+                modifier = Modifier.size(unit * 0.055f)
+            )
+            Spacer(Modifier.width(unit * 0.004f))
+        }
         BatteryIcon(status.battery, Modifier.size(unit * 0.088f, unit * 0.042f))
     }
 }
