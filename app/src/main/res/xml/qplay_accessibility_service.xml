@@ -7,4 +7,4 @@
     android:canPerformGestures="true"
     android:canRequestFilterKeyEvents="true"
     android:description="@string/qplay_accessibility_description"
-    android:accessibilityFlags="flagRequestFilterKeyEvents" />
+    android:accessibilityFlags="flagRequestFilterKeyEvents|flagRetrieveInteractiveWindows" />

@@ -102,7 +102,46 @@ class GameMenuAccessibilityService : AccessibilityService() {
         private val CONFIRM_LABELS = listOf("ok", "forçar parada", "forçar encerramento", "force stop", "sim", "yes", "parar")
     }
 
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+    private fun dp(value: Int): Int = (value * dispMetrics.density).toInt()
+
+    // Tela onde o menu e a tela de espera são desenhados (no DeX, o segundo monitor onde o jogo roda).
+    private var dispOverride: android.util.DisplayMetrics? = null
+    private val dispMetrics: android.util.DisplayMetrics get() = dispOverride ?: resources.displayMetrics
+    private var overlayWm: WindowManager? = null
+    private var coverWm: WindowManager? = null
+
+    private fun pickOverlayDisplay(): WindowManager? {
+        var target = android.view.Display.DEFAULT_DISPLAY
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                val all = windowsOnAllDisplays
+                for (i in 0 until all.size()) {
+                    val id = all.keyAt(i)
+                    if (id == android.view.Display.DEFAULT_DISPLAY) continue
+                    val hasGame = all.valueAt(i).any { w ->
+                        val p = w.root?.packageName?.toString()
+                        p != null && (isSupportedEmulator(p) || p == packageName)
+                    }
+                    if (hasGame) { target = id; break }
+                }
+            }
+        }
+        if (target != android.view.Display.DEFAULT_DISPLAY) {
+            val display = runCatching {
+                (getSystemService(DISPLAY_SERVICE) as android.hardware.display.DisplayManager).getDisplay(target)
+            }.getOrNull()
+            if (display != null) {
+                val ctx = runCatching { createDisplayContext(display) }.getOrNull()
+                val wm = ctx?.getSystemService(WINDOW_SERVICE) as? WindowManager
+                if (ctx != null && wm != null) {
+                    dispOverride = ctx.resources.displayMetrics
+                    return wm
+                }
+            }
+        }
+        dispOverride = null
+        return windowManager
+    }
 
     private val prefs: SharedPreferences by lazy { getSharedPreferences("qplay_library", MODE_PRIVATE) }
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -461,8 +500,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
 
     private fun isSupportedEmulator(pkg: String?): Boolean {
         if (pkg.isNullOrBlank()) return false
-        if (pkg == "dev.lemon.lemon_emulator" ||
-            pkg == "com.antutu.ABenchMark" ||
+        if (pkg in switchEmulatorPackages ||
             pkg == "dev.nxnative.android" ||
             pkg == "dev.bananative.android" ||
             pkg == "dev.nxnative.android.play"
@@ -565,7 +603,8 @@ class GameMenuAccessibilityService : AccessibilityService() {
         mode = MenuMode.MAIN
         lastAxisX = 0
         lastAxisY = 0
-        val dm = resources.displayMetrics
+        overlayWm = pickOverlayDisplay()
+        val dm = dispMetrics
         val panelWidth = maxOf((dm.widthPixels * 0.36f).toInt(), dp(270)).coerceAtMost(dm.widthPixels)
 
         val openedFromQPlayHome = isQPlayHome() && !isSupportedEmulator(foregroundPackage)
@@ -717,7 +756,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
             View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
         runCatching {
-            windowManager?.addView(root, params)
+            overlayWm?.addView(root, params)
             ServiceDiag.menuOpened++
             overlay = root
             root.requestFocus()
@@ -1007,7 +1046,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
 
     private fun hideMenu() {
         val view = overlay ?: return
-        runCatching { windowManager?.removeView(view) }
+        runCatching { overlayWm?.removeView(view) }
         overlay = null
         mainViews = emptyList()
         cardViews = emptyList()
@@ -1110,6 +1149,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
     /** Tela de aviso do QPlay por cima das telas do Android enquanto o jogo é encerrado, para não aparecerem. */
     private fun showCover(message: String, touchable: Boolean = true) {
         if (cover != null) return
+        coverWm = pickOverlayDisplay()
         coverShownAt = System.currentTimeMillis()
         loadPalette()
         val view = FrameLayout(this).apply {
@@ -1159,7 +1199,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
             params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
         runCatching {
-            windowManager?.addView(view, params)
+            coverWm?.addView(view, params)
             cover = view
         }
         // Segurança: a tela de aviso nunca fica presa.
@@ -1168,7 +1208,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
 
     private fun hideCover() {
         val view = cover ?: return
-        runCatching { windowManager?.removeView(view) }
+        runCatching { coverWm?.removeView(view) }
         cover = null
     }
 
