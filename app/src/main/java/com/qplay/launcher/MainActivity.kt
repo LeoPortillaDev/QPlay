@@ -306,9 +306,9 @@ class MainActivity : ComponentActivity() {
         window.decorView.postDelayed({ openGame() }, 400)
     }
 
-    private fun launchNup(game: NupGame) {
+    private fun launchNup(game: NupGame, key: String = "") {
         if (!game.fileName.substringAfterLast('.', "").equals("nup", true)) {
-            launchSwitchPackage(game)
+            launchSwitchPackage(game, key)
             return
         }
         val pkg = peanutsPackage()
@@ -326,7 +326,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun launchSwitchPackage(game: NupGame) {
+    private fun installedSwitchEmulators(): List<SwitchEmulator> = switchEmulators.filter { e ->
+        runCatching { packageManager.getActivityInfo(ComponentName(e.pkg, e.activity), 0) }.isSuccess
+    }
+
+    private fun launchSwitchPackage(game: NupGame, key: String = "") {
         val extension = game.fileName.substringAfterLast('.', "").lowercase()
         val mime = when (extension) {
             "nsp" -> "application/x-nx-nsp"
@@ -338,23 +342,27 @@ class MainActivity : ComponentActivity() {
             return
         }
         // Não usar Intent implícita: o Android pode encaminhar arquivos a apps sem relação com jogos.
-        // Lemon documenta esta Activity e o pacote para abertura por frontends.
-        val lemonPackages = listOf("dev.lemon.lemon_emulator", "com.antutu.ABenchMark")
-        val lemonPackage = lemonPackages.firstOrNull { pkg ->
-            packageManager.getLaunchIntentForPackage(pkg) != null
-        }
-        if (lemonPackage == null) {
-            toast("Lemon não encontrado. Instale o Lemon e adicione sua pasta de jogos nas configurações dele.", long = true)
+        // Registro em Emulators.kt: usa o primeiro emulador instalado cuja Activity existe de fato
+        // (o mesmo pacote "spoofed" pode ser Lemon ou Citron; a Activity decide).
+        val installed = installedSwitchEmulators()
+        val prefsLib = getSharedPreferences("qplay_library", MODE_PRIVATE)
+        val perGame = prefsLib.getString("edit_emu_$key", "").orEmpty()
+        val general = prefsLib.getString("default_emulator", "").orEmpty()
+        // Preferência do jogo > emulador favorito geral > primeiro instalado.
+        val emulator = installed.firstOrNull { it.id == perGame && perGame.isNotEmpty() }
+            ?: installed.firstOrNull { it.id == general && general.isNotEmpty() }
+            ?: installed.firstOrNull()
+        if (emulator == null) {
+            toast("Nenhum emulador de Switch compatível foi encontrado. Instale um (Lemon, Eden, Yuzu, Sudachi…).", long = true)
             return
         }
-        val activity = "dev.lemon.lemon_emu.activities.EmulationActivity"
         val intent = Intent(Intent.ACTION_VIEW).apply {
-            component = ComponentName(lemonPackage, activity)
+            component = ComponentName(emulator.pkg, emulator.activity)
             setDataAndType(game.uri, mime)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        startFresh(lemonPackage, intent, forceStop = true) {
-            toast("O Lemon não conseguiu abrir este arquivo. Confira se a pasta de jogos também está cadastrada nele.", long = true)
+        startFresh(emulator.pkg, intent, forceStop = true) {
+            toast("${emulator.label} não conseguiu abrir este arquivo. Confira se a pasta de jogos também está cadastrada nele.", long = true)
         }
     }
 
@@ -521,6 +529,9 @@ class MainActivity : ComponentActivity() {
         var keyboard by remember { mutableStateOf<KeyboardRequest?>(null) }
         var draftTitle by remember { mutableStateOf("") }
         var draftGroup by remember { mutableStateOf("") }
+        var draftEmulator by remember { mutableStateOf("") }
+        var defaultEmulator by remember { mutableStateOf(prefs.getString("default_emulator", "") ?: "") }
+        val emulatorOptions = remember(refreshToken) { listOf("" to "Automático") + installedSwitchEmulators().map { it.id to it.label } }
         var draftFavorite by remember { mutableStateOf(false) }
 
         // Página "Buscar capa"
@@ -682,6 +693,7 @@ class MainActivity : ComponentActivity() {
             editEntry = e
             draftTitle = titleMap[e.key] ?: e.name
             draftGroup = groupMap[e.key].orEmpty()
+            draftEmulator = prefs.getString("edit_emu_" + e.key, "").orEmpty()
             draftFavorite = e.key in favoriteKeys
             screen = Screen.Edit
         }
@@ -721,7 +733,7 @@ class MainActivity : ComponentActivity() {
                     onOpen = { e ->
                         val nup = e.nup
                         val pkg = e.pkg
-                        if (nup != null) launchNup(nup) else if (pkg != null) launchAndroidApp(pkg)
+                        if (nup != null) launchNup(nup, e.key) else if (pkg != null) launchAndroidApp(pkg)
                     },
                     onEdit = openEdit,
                     onProfile = { settingsCategory = "Perfil"; screen = Screen.Settings },
@@ -769,6 +781,12 @@ class MainActivity : ComponentActivity() {
                     libraryFilter = libraryFilter,
                     onFilter = { libraryFilter = it },
                     onClearCatalog = { CoverCatalog.clearCache(applicationContext); toast("Cache do catálogo limpo") },
+                    emulatorOptions = emulatorOptions,
+                    defaultEmulator = defaultEmulator,
+                    onDefaultEmulator = { id ->
+                        defaultEmulator = id
+                        prefs.edit().putString("default_emulator", id).apply()
+                    },
                     peanutsStatus = if (peanuts != null) "Peanuts: conectado ($peanuts)" else "Peanuts: não detectado",
                     version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty(),
                     uiSoundsEnabled = uiSoundsEnabled,
@@ -830,6 +848,8 @@ class MainActivity : ComponentActivity() {
                             gameName = e.name,
                             draftTitle = draftTitle, onDraftTitle = { draftTitle = it },
                             draftGroup = draftGroup, onDraftGroup = { draftGroup = it },
+                            emulatorOptions = emulatorOptions,
+                            draftEmulator = draftEmulator, onDraftEmulator = { draftEmulator = it },
                             favorite = draftFavorite, onFavorite = { draftFavorite = it },
                             cover = editCover,
                             onSearchCover = {
@@ -853,6 +873,7 @@ class MainActivity : ComponentActivity() {
                                 prefs.edit()
                                     .putString("edit_name_" + e.key, newTitle)
                                     .putString("group_" + e.key, group)
+                                    .putString("edit_emu_" + e.key, draftEmulator)
                                     .putStringSet("favorites", favoriteKeys)
                                     .apply()
                                 screen = Screen.Home

@@ -117,6 +117,9 @@ fun SettingsPage(
     libraryFilter: String,
     onFilter: (String) -> Unit,
     onClearCatalog: () -> Unit,
+    emulatorOptions: List<Pair<String, String>>,
+    defaultEmulator: String,
+    onDefaultEmulator: (String) -> Unit,
     peanutsStatus: String,
     version: String,
     uiSoundsEnabled: Boolean,
@@ -198,6 +201,19 @@ fun SettingsPage(
                             SwitchButton("Aplicativos", onApps, icon = Icons.Rounded.Apps)
                         }
                         SwitchButton("Atualizar biblioteca", onRefresh, icon = Icons.Rounded.Refresh)
+                        Text("Emulador favorito para jogos .nsp/.xci", color = SwitchColors.Muted, fontSize = body)
+                        SwitchButton(
+                            "Emulador: " + (emulatorOptions.firstOrNull { it.first == defaultEmulator }?.second ?: "Automático"),
+                            {
+                                val i = emulatorOptions.indexOfFirst { it.first == defaultEmulator }
+                                onDefaultEmulator(emulatorOptions[(i + 1) % emulatorOptions.size].first)
+                            },
+                            primary = defaultEmulator.isNotEmpty()
+                        )
+                        Text(
+                            "Toque para alternar entre os emuladores instalados. Cada jogo pode ter o seu próprio em Personalizar > Emulador. Automático usa o primeiro instalado.",
+                            color = SwitchColors.Muted, fontSize = (u.value * 0.026f).sp
+                        )
                         Text("Mostrar na tela inicial", color = SwitchColors.Muted, fontSize = body)
                         Row(horizontalArrangement = Arrangement.spacedBy(u * 0.02f)) {
                             listOf("Todos", "Favoritos", "Grupos").forEach { f ->
@@ -333,6 +349,9 @@ fun EditPage(
     onDraftTitle: (String) -> Unit,
     draftGroup: String,
     onDraftGroup: (String) -> Unit,
+    emulatorOptions: List<Pair<String, String>>,
+    draftEmulator: String,
+    onDraftEmulator: (String) -> Unit,
     favorite: Boolean,
     onFavorite: (Boolean) -> Unit,
     cover: ImageBitmap?,
@@ -343,7 +362,7 @@ fun EditPage(
     onCancel: () -> Unit
 ) {
     var selectedSection by remember { mutableStateOf("Informações do software") }
-    val sections = listOf("Informações do software", "Nome do jogo", "Grupo / coleção", "Favoritos", "Capa do jogo")
+    val sections = listOf("Informações do software", "Nome do jogo", "Grupo / coleção", "Emulador", "Favoritos", "Capa do jogo")
     val firstSection = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(80); runCatching { firstSection.requestFocus() } }
 
@@ -416,6 +435,17 @@ fun EditPage(
                                 label = "Grupo / coleção", value = draftGroup, onValueChange = onDraftGroup,
                                 title = "Insira o nome do grupo.", subtitle = "Ex.: Corrida ou Aventura.",
                                 maxLength = 30, modifier = Modifier.fillMaxWidth(0.88f)
+                            )
+                        }
+                        "Emulador" -> {
+                            Text("Emulador usado para abrir este jogo (.nsp/.xci). Automático segue o emulador favorito das configurações.", color = SwitchColors.Muted, fontSize = (u.value * 0.026f).sp)
+                            CompactEditAction(
+                                emulatorOptions.firstOrNull { it.first == draftEmulator }?.second ?: "Automático",
+                                Icons.Rounded.SportsEsports,
+                                {
+                                    val i = emulatorOptions.indexOfFirst { it.first == draftEmulator }
+                                    onDraftEmulator(emulatorOptions[(i + 1) % emulatorOptions.size].first)
+                                }, u, accent = draftEmulator.isNotEmpty()
                             )
                         }
                         "Favoritos" -> {
