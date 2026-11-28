@@ -179,6 +179,15 @@ class GameMenuAccessibilityService : AccessibilityService() {
                 }
                 return true
             }
+            // B sempre volta para a biblioteca do QPlay. Antes ele repassava o BACK ao Android,
+            // que às vezes voltava para o app anterior e às vezes não: por isso parecia aleatório.
+            if (key == KeyEvent.KEYCODE_BUTTON_B || key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_ESCAPE) {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                    nativeRecentsMode = false
+                    openLibrary()
+                }
+                return true
+            }
             // Não bloquear ACTION_UP nem repetições: o seletor nativo do Android precisa
             // receber o ciclo completo das teclas para manter foco e navegação do controle.
             if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount > 0) return false
@@ -187,11 +196,15 @@ class GameMenuAccessibilityService : AccessibilityService() {
                     swipeAwayFocusedRecentTask()
                     return true
                 }
-                KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
-                    nativeRecentsMode = false
+                // A abre o app do cartão em foco, em tela cheia (toque no cartão). Sem cartão em foco, vale o A nativo.
+                KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                    if (tapFocusedRecentTask()) {
+                        nativeRecentsMode = false
+                        return true
+                    }
                     return false
                 }
-                // A, direcional lateral e demais teclas pertencem ao seletor nativo.
+                // Direcional lateral e demais teclas pertencem ao seletor nativo.
                 else -> return false
             }
         }
@@ -246,6 +259,24 @@ class GameMenuAccessibilityService : AccessibilityService() {
             return false
         }
         return true
+    }
+
+    /** Toca no cartão em foco do seletor de apps: o Android abre o app em tela cheia. */
+    private fun tapFocusedRecentTask(): Boolean {
+        val root = runCatching { rootInActiveWindow }.getOrNull() ?: return false
+        val focused = findFocusedNode(root) ?: return false
+        val bounds = android.graphics.Rect()
+        focused.getBoundsInScreen(bounds)
+        val dm = resources.displayMetrics
+        // Ignora "foco" em contêineres grandes (a tela toda): só cartões.
+        if (bounds.width() <= 0 || bounds.height() <= 0 || bounds.width() > dm.widthPixels * 0.85f) return false
+        val path = android.graphics.Path().apply {
+            moveTo(bounds.centerX().toFloat(), bounds.centerY().toFloat())
+        }
+        val gesture = android.accessibilityservice.GestureDescription.Builder()
+            .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path, 0, 60))
+            .build()
+        return runCatching { dispatchGesture(gesture, null, null) }.getOrDefault(false)
     }
 
     /** Depois de fechar um cartão: se não sobrou nenhum app no seletor, volta para a biblioteca. */
@@ -639,7 +670,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
         recentsSince = System.currentTimeMillis()
         android.widget.Toast.makeText(
             this,
-            "X ou Cima: fechar app   A: abrir   HOME ou Start: voltar ao QPlay",
+            "X: fechar   A: abrir   B ou HOME: voltar ao QPlay",
             android.widget.Toast.LENGTH_LONG
         ).show()
         val opened = runCatching { performGlobalAction(GLOBAL_ACTION_RECENTS) }.getOrDefault(false)
@@ -790,6 +821,13 @@ class GameMenuAccessibilityService : AccessibilityService() {
         val emulator = foregroundPackage ?: prefs.getString("last_emulator_pkg", null)
         hideMenu()
         foregroundPackage = null
+        if (canSwipe()) {
+            // Mesmo caminho que você faz com o dedo (apps recentes > arrastar o cartão para cima),
+            // feito por baixo da tela de aviso do QPlay.
+            prefs.edit().remove("dirty_pkg").apply()
+            closeGameViaRecents(emulator)
+            return
+        }
         if (emulator != null && prefs.getBoolean("force_stop_accessibility", true) && canForceStop()) {
             prefs.edit().remove("dirty_pkg").apply()
             forceStop(emulator) { }
@@ -802,6 +840,63 @@ class GameMenuAccessibilityService : AccessibilityService() {
                 runCatching { (getSystemService(ACTIVITY_SERVICE) as ActivityManager).killBackgroundProcesses(emulator) }
             }, 1200)
         }
+    }
+
+    /** O serviço foi (re)ativado com a permissão de gestos? */
+    fun canSwipe(): Boolean {
+        val caps = serviceInfo?.capabilities ?: return false
+        return (caps and AccessibilityServiceInfo.CAPABILITY_CAN_PERFORM_GESTURES) != 0
+    }
+
+    /**
+     * Encerra o jogo escondido: abre os apps recentes por baixo do aviso, arrasta o cartão do jogo para cima
+     * (o jogo em primeiro plano é o cartão central) e volta para a biblioteca.
+     */
+    private fun closeGameViaRecents(pkg: String?) {
+        // O aviso precisa deixar o toque passar, senão o gesto cairia nele em vez do seletor de apps.
+        showCover("Encerrando o jogo…", touchable = false)
+        nativeRecentsMode = false
+        val opened = runCatching { performGlobalAction(GLOBAL_ACTION_RECENTS) }.getOrDefault(false)
+        if (!opened) {
+            ServiceDiag.forceStop = "Android nao abriu a tela de recentes"
+            hideCover()
+            performGlobalAction(GLOBAL_ACTION_BACK)
+            handler.postDelayed({ openLibrary() }, 250)
+            return
+        }
+        // Com pacote desconhecido não procura pelo nome (poderia achar o cartão do QPlay): arrasta o cartão central.
+        val label = if (pkg == null) "" else appLabel(pkg)
+        handler.postDelayed({ swipeCardAway(label) }, 1300)
+        handler.postDelayed({
+            if (pkg != null) {
+                runCatching { (getSystemService(ACTIVITY_SERVICE) as ActivityManager).killBackgroundProcesses(pkg) }
+            }
+            openLibrary()
+            handler.postDelayed({ hideCover() }, 900)
+        }, 2900)
+    }
+
+    private fun swipeCardAway(label: String) {
+        val dm = resources.displayMetrics
+        var x = dm.widthPixels / 2f
+        val root = runCatching { rootInActiveWindow }.getOrNull()
+        if (root != null && label.isNotBlank()) {
+            val node = root.findAccessibilityNodeInfosByText(label)?.firstOrNull()
+            if (node != null) {
+                val r = android.graphics.Rect()
+                node.getBoundsInScreen(r)
+                if (r.width() > 0 && r.centerX() in 0..dm.widthPixels) x = r.centerX().toFloat()
+            }
+        }
+        val path = android.graphics.Path().apply {
+            moveTo(x, dm.heightPixels * 0.5f)
+            lineTo(x, dm.heightPixels * 0.06f)
+        }
+        val gesture = android.accessibilityservice.GestureDescription.Builder()
+            .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path, 0, 280))
+            .build()
+        val sent = runCatching { dispatchGesture(gesture, null, null) }.getOrDefault(false)
+        ServiceDiag.forceStop = if (sent) "gesto de encerrar enviado (recentes)" else "nao foi possivel enviar o gesto"
     }
 
     private fun hideMenu() {
@@ -907,13 +1002,13 @@ class GameMenuAccessibilityService : AccessibilityService() {
     }
 
     /** Tela de aviso do QPlay por cima das telas do Android enquanto o jogo é encerrado, para não aparecerem. */
-    private fun showCover(message: String) {
+    private fun showCover(message: String, touchable: Boolean = true) {
         if (cover != null) return
         coverShownAt = System.currentTimeMillis()
         loadPalette()
         val view = FrameLayout(this).apply {
             setBackgroundColor(cPanel)
-            isClickable = true
+            isClickable = touchable
         }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -948,7 +1043,8 @@ class GameMenuAccessibilityService : AccessibilityService() {
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                (if (touchable) 0 else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE),
             android.graphics.PixelFormat.OPAQUE
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
