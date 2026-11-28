@@ -261,6 +261,88 @@ class GameMenuAccessibilityService : AccessibilityService() {
         return true
     }
 
+    private fun tapAt(x: Float, y: Float): Boolean {
+        val path = android.graphics.Path().apply { moveTo(x, y) }
+        val gesture = android.accessibilityservice.GestureDescription.Builder()
+            .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path, 0, 60))
+            .build()
+        return runCatching { dispatchGesture(gesture, null, null) }.getOrDefault(false)
+    }
+
+    /**
+     * Fecha tudo pelos apps recentes (botão "Fechar tudo", por baixo do aviso) e volta à biblioteca.
+     * O QPlay também é fechado pelo Android e reaberto em seguida; nada se perde (tudo fica salvo).
+     */
+    private fun closeAllExceptFrontend() {
+        if (!canSwipe()) {
+            android.widget.Toast.makeText(this, "Desligue e ligue o serviço do QPlay em Acessibilidade (nova permissão).", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        hideMenu()
+        showCover("Fechando os apps…", touchable = false)
+        nativeRecentsMode = false
+        val opened = runCatching { performGlobalAction(GLOBAL_ACTION_RECENTS) }.getOrDefault(false)
+        if (!opened) {
+            hideCover()
+            return
+        }
+        handler.postDelayed({
+            val root = runCatching { rootInActiveWindow }.getOrNull()
+            var done = false
+            if (root != null) {
+                for (label in listOf("Fechar tudo", "Limpar tudo", "Close all", "Clear all")) {
+                    val node = root.findAccessibilityNodeInfosByText(label)?.firstOrNull() ?: continue
+                    var target: AccessibilityNodeInfo? = node
+                    var depth = 0
+                    while (target != null && !target.isClickable && depth < 4) {
+                        target = target.parent
+                        depth++
+                    }
+                    done = (target != null && target.isClickable && target.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                    if (!done) {
+                        val r = android.graphics.Rect()
+                        node.getBoundsInScreen(r)
+                        done = tapAt(r.centerX().toFloat(), r.centerY().toFloat())
+                    }
+                    break
+                }
+            }
+            ServiceDiag.forceStop = if (done) "fechar tudo: botão acionado" else "fechar tudo: botão não encontrado"
+        }, 1300)
+        handler.postDelayed({
+            openLibrary()
+            handler.postDelayed({ hideCover() }, 900)
+        }, 3000)
+    }
+
+    /** O seletor nativo só dá foco ao controle na segunda vez; aqui damos o foco ao cartão central logo ao abrir. */
+    private fun focusFirstRecentCard() {
+        val root = runCatching { rootInActiveWindow }.getOrNull() ?: return
+        if (findFocusedNode(root) != null) return
+        val dm = resources.displayMetrics
+        var best: AccessibilityNodeInfo? = null
+        var bestDistance = Int.MAX_VALUE
+        fun visit(node: AccessibilityNodeInfo) {
+            val r = android.graphics.Rect()
+            node.getBoundsInScreen(r)
+            val cardSized = r.width() in (dm.widthPixels * 0.12f).toInt()..(dm.widthPixels * 0.85f).toInt() &&
+                r.height() > dm.heightPixels * 0.25f
+            if (cardSized && node.isFocusable) {
+                val distance = Math.abs(r.centerX() - dm.widthPixels / 2)
+                if (distance < bestDistance) {
+                    bestDistance = distance
+                    best = node
+                }
+            }
+            for (i in 0 until node.childCount) node.getChild(i)?.let { visit(it) }
+        }
+        visit(root)
+        best?.let {
+            it.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            it.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
+        }
+    }
+
     /** Toca no cartão em foco do seletor de apps: o Android abre o app em tela cheia. */
     private fun tapFocusedRecentTask(): Boolean {
         val root = runCatching { rootInActiveWindow }.getOrNull() ?: return false
@@ -479,18 +561,17 @@ class GameMenuAccessibilityService : AccessibilityService() {
 
         val openedFromQPlayHome = isQPlayHome() && !isSupportedEmulator(foregroundPackage)
         mainItems = if (openedFromQPlayHome) {
+            // Na biblioteca: gerenciar o que está aberto.
             listOf(
                 MenuItem("Continuar") { hideMenu() },
                 MenuItem("Apps abertos") { showApps() },
-                MenuItem("Biblioteca QPlay") { hideMenu() },
-                MenuItem("Voltar à biblioteca") { hideMenu() }
+                MenuItem("Fechar tudo (menos o QPlay)") { closeAllExceptFrontend() }
             )
         } else {
+            // Dentro de um jogo: só continuar ou fechar.
             listOf(
                 MenuItem("Continuar jogo") { hideMenu() },
-                MenuItem("Apps abertos") { showApps() },
-                MenuItem("Biblioteca QPlay") { goToLibrary() },
-                MenuItem("Encerrar jogo e voltar") { endGame() }
+                MenuItem("Fechar jogo") { endGame() }
             )
         }
 
@@ -674,6 +755,10 @@ class GameMenuAccessibilityService : AccessibilityService() {
             android.widget.Toast.LENGTH_LONG
         ).show()
         val opened = runCatching { performGlobalAction(GLOBAL_ACTION_RECENTS) }.getOrDefault(false)
+        if (opened) {
+            handler.postDelayed({ if (nativeRecentsMode) focusFirstRecentCard() }, 900)
+            handler.postDelayed({ if (nativeRecentsMode) focusFirstRecentCard() }, 1700)
+        }
         if (!opened) {
             nativeRecentsMode = false
             handler.post { showMenu() }
