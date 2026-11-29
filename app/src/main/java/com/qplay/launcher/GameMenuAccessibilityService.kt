@@ -65,6 +65,8 @@ class GameMenuAccessibilityService : AccessibilityService() {
     private var launchCover: View? = null
     private var launchCoverHideRunnable: Runnable? = null
     private var launchCoverActive = false
+    private var launchCoverShownAt = 0L
+    private var lastGameEventAt = 0L
     private var coverShownAt = 0L
     private var lastHomeAt = 0L
     private var lastHomeDownAt = 0L
@@ -119,6 +121,9 @@ class GameMenuAccessibilityService : AccessibilityService() {
     }
 
     private fun dp(value: Int): Int = (value * dispMetrics.density).toInt()
+
+    /** Texto em px na densidade da tela onde o menu aparece (no DeX é a da TV, não a do celular), como o dp(). */
+    private fun spx(value: Float): Float = value * dispMetrics.density * resources.configuration.fontScale
 
     // Tela onde o menu e a tela de espera são desenhados (no DeX, o segundo monitor onde o jogo roda).
     private var dispOverride: android.util.DisplayMetrics? = null
@@ -207,10 +212,8 @@ class GameMenuAccessibilityService : AccessibilityService() {
             pkg != packageName && !isSystemPackage(pkg) &&
             event.className?.toString().orEmpty().endsWith("Activity")
         ) {
-            launchCoverHideRunnable?.let { handler.removeCallbacks(it) }
-            val dismiss = Runnable { hideGameLaunchCover() }
-            launchCoverHideRunnable = dismiss
-            handler.postDelayed(dismiss, 2800L)
+            // Cada nova tela do jogo (ex.: o Peanuts abre uma Activity e depois outra) reinicia a contagem de "estável".
+            lastGameEventAt = System.currentTimeMillis()
         }
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
             pkg != packageName && !isSystemPackage(pkg) &&
@@ -401,7 +404,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
         }, 1300)
         handler.postDelayed({
             openLibrary()
-            handler.postDelayed({ hideCover() }, 900)
+            whenQPlayFront(7000L) { hideCover() }
         }, 3000)
     }
 
@@ -673,14 +676,14 @@ class GameMenuAccessibilityService : AccessibilityService() {
         body.addView(TextView(this).apply {
             text = "Fechar este software?"
             setTextColor(0xFFFFFFFF.toInt())
-            textSize = 21f
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, spx(21f))
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
         })
         body.addView(TextView(this).apply {
             text = "Os dados não salvos serão perdidos."
             setTextColor(0xFFB8B8B8.toInt())
-            textSize = 14f
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, spx(14f))
             gravity = Gravity.CENTER
             setPadding(0, dp(10), 0, 0)
         })
@@ -729,7 +732,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
 
             val labelView = TextView(this).apply {
                 text = title
-                textSize = 17f
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, spx(17f))
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
                 setTextColor(0xFFFFFFFF.toInt())
@@ -775,7 +778,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
         banner.addView(TextView(this).apply {
             text = "Fechando o software..."
             setTextColor(0xFFFFFFFF.toInt())
-            textSize = 22f
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, spx(22f))
             typeface = Typeface.DEFAULT_BOLD
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
@@ -841,6 +844,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             android.graphics.PixelFormat.TRANSLUCENT
         )
+        params.screenOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         // Cobre também a área da câmera/recorte e as barras do sistema.
         params.flags = params.flags or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -1202,7 +1206,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
         // Reserva: Informações do app + Forçar parada.
         if (gamePkg != null && canForceStop()) {
             forceStop(gamePkg, "Fechando o software...") {
-                handler.postDelayed({ hideCover() }, 900L)
+                whenQPlayFront(7000L) { hideCover() }
             }
             return
         }
@@ -1421,7 +1425,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
             // As janelas de Informações do app ficam abertas no DeX; traz o QPlay de novo caso ainda esteja atrás.
             handler.postDelayed({ bringQPlayToFront(displayId) }, 700)
             val remaining = (2500L - (System.currentTimeMillis() - coverShownAt)).coerceAtLeast(0L)
-            handler.postDelayed({ hideCover() }, remaining + 400)
+            handler.postDelayed({ whenQPlayFront(7000L) { hideCover() } }, remaining)
         }
 
         fun next() {
@@ -1528,7 +1532,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
         val header = TextView(this).apply {
             text = "Fechando o software..."
             setTextColor(0xFFFFFFFF.toInt())
-            textSize = 26f
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, spx(26f))
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(36), 0, dp(12), 0)
@@ -1585,14 +1589,14 @@ class GameMenuAccessibilityService : AccessibilityService() {
         body.addView(TextView(this).apply {
             text = "Fechar este software?"
             setTextColor(0xFFFFFFFF.toInt())
-            textSize = 24f
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, spx(24f))
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
         })
         body.addView(TextView(this).apply {
             text = "Os dados não salvos serão perdidos."
             setTextColor(0xFFB8B8B8.toInt())
-            textSize = 18f
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, spx(18f))
             gravity = Gravity.CENTER
             setPadding(0, dp(12), 0, 0)
         })
@@ -1613,7 +1617,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
                 addView(TextView(this@GameMenuAccessibilityService).apply {
                     text = label
                     setTextColor(if (index == 1) 0xFF00E8C4.toInt() else 0xFFFFFFFF.toInt())
-                    textSize = 20f
+                    setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, spx(20f))
                     typeface = Typeface.DEFAULT_BOLD
                     gravity = Gravity.CENTER
                 }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
@@ -1637,6 +1641,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
                 (if (touchable) 0 else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE),
             android.graphics.PixelFormat.OPAQUE
         )
+        params.screenOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -1660,7 +1665,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
         handler.post(spinner)
 
         // Segurança: a tela nunca fica presa; o fluxo normal também a remove ao concluir.
-        handler.postDelayed({ hideCover() }, 30000L)
+        handler.postDelayed({ hideCover() }, 12000L)
     }
 
     /**
@@ -1707,14 +1712,14 @@ class GameMenuAccessibilityService : AccessibilityService() {
             addView(TextView(this@GameMenuAccessibilityService).apply {
                 text = "NINTENDO"
                 setTextColor(0xFFFFFFFF.toInt())
-                textSize = 9f
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, spx(9f))
                 typeface = Typeface.DEFAULT_BOLD
                 letterSpacing = 0.22f
             })
             addView(TextView(this@GameMenuAccessibilityService).apply {
                 text = "SWITCH"
                 setTextColor(0xFFFFFFFF.toInt())
-                textSize = 23f
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, spx(23f))
                 typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
             })
         }
@@ -1733,6 +1738,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             android.graphics.PixelFormat.OPAQUE
         )
+        params.screenOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         }
@@ -1747,7 +1753,26 @@ class GameMenuAccessibilityService : AccessibilityService() {
         root.tag = bob
         val timeout = Runnable { hideGameLaunchCover() }
         launchCoverHideRunnable = timeout
-        handler.postDelayed(timeout, 30000L)
+        handler.postDelayed(timeout, 8000L)
+        // Assim que o emulador estiver mesmo na frente, a tela sai logo (não espera o prazo).
+        launchCoverShownAt = System.currentTimeMillis()
+        lastGameEventAt = 0L
+        val poll = object : Runnable {
+            override fun run() {
+                if (!launchCoverActive || launchCover !== root) return
+                val now = System.currentTimeMillis()
+                val front = focusedPackage()
+                val gameInFront = front != null && front != packageName && isSupportedEmulator(front)
+                // O jogo "iniciou" quando o emulador está na frente e parou de trocar de tela por um tempo.
+                val quiet = lastGameEventAt != 0L && now - lastGameEventAt >= 1300L
+                val shownLongEnough = now - launchCoverShownAt >= 2200L
+                // Se nenhuma troca de tela foi anunciada, basta o emulador estar na frente por mais alguns segundos.
+                val noEventsButFront = gameInFront && lastGameEventAt == 0L && now - launchCoverShownAt >= 4500L
+                if ((gameInFront && quiet && shownLongEnough) || noEventsButFront) { hideGameLaunchCover(); return }
+                handler.postDelayed(this, 250L)
+            }
+        }
+        handler.postDelayed(poll, 400L)
     }
 
     fun hideGameLaunchCover() {
@@ -1760,6 +1785,31 @@ class GameMenuAccessibilityService : AccessibilityService() {
             runCatching { coverWm?.removeView(view) }
             if (launchCover === view) launchCover = null
         }.start()
+    }
+
+    /** Executa [then] quando o QPlay estiver mesmo na frente (tenta trazê-lo de novo se demorar) ou ao fim do prazo. */
+    private fun whenQPlayFront(timeoutMs: Long, then: () -> Unit) {
+        val start = System.currentTimeMillis()
+        var ticks = 0
+        val r = object : Runnable {
+            override fun run() {
+                val elapsed = System.currentTimeMillis() - start
+                if (focusedPackage() == packageName) {
+                    ServiceDiag.forceStop = "voltou ao QPlay em ${elapsed} ms"
+                    handler.postDelayed({ then() }, 350L)
+                    return
+                }
+                if (elapsed > timeoutMs) {
+                    ServiceDiag.forceStop = "QPlay não confirmou a volta (prazo)"
+                    then()
+                    return
+                }
+                ticks++
+                if (ticks % 6 == 0) bringQPlayToFront(dexDisplayId())
+                handler.postDelayed(this, 250L)
+            }
+        }
+        handler.post(r)
     }
 
     private fun hideCover() {
