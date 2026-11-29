@@ -171,6 +171,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private val peanutsPackages = listOf("dev.nxnative.android", "dev.bananative.android", "dev.nxnative.android.play")
+    // Pacotes antigos usados como aliases falsos; nunca podem ser tratados como emuladores.
+    private val blockedAliases = setOf("com.antutu.ABenchMark", "com.antutu.benchmark.full", "com.miHoYo.Yuanshen", "com.andromeda.androbench2")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -436,8 +438,6 @@ class MainActivity : ComponentActivity() {
         val known = installedSwitchEmulators()
         val knownPackages = known.map { it.pkg }.toSet()
         val peanuts = peanutsPackage()
-        // IDs usados por aplicativos comuns em versões antigas como aliases falsos de emuladores.
-        val blockedAliases = setOf("com.antutu.ABenchMark", "com.antutu.benchmark.full", "com.miHoYo.Yuanshen", "com.andromeda.androbench2")
         val fileHandlers = listOf(
             "application/x-nx-nsp" to "content://qplay.invalid/game.nsp",
             "application/x-nx-xci" to "content://qplay.invalid/game.xci",
