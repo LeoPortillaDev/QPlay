@@ -988,6 +988,42 @@ class MainActivity : ComponentActivity() {
             // Relógio, Wi-Fi e bateria (canto superior direito)
             SwitchStatusBar(u, Modifier.align(Alignment.TopEnd).padding(top = u * STATUS_TOP, end = u * STATUS_END))
 
+            // Cabeçalho visual da biblioteca: informação real, sem simular serviços do Switch.
+            Box(
+                Modifier.align(Alignment.TopStart)
+                    .padding(start = u * 0.12f, end = u * 0.12f, top = u * 0.165f)
+                    .fillMaxWidth()
+                    .height(u * 0.048f)
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(SwitchColors.Teal.copy(alpha = 0.18f), SwitchColors.Cyan.copy(alpha = 0.07f), Color.Transparent)
+                        )
+                    )
+            )
+            Row(
+                Modifier.align(Alignment.TopStart)
+                    .padding(start = u * 0.135f, top = u * 0.169f, end = u * 0.135f)
+                    .fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "MINHA BIBLIOTECA",
+                    color = SwitchColors.Ink,
+                    fontSize = (u.value * 0.026f).sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (u.value * 0.0015f).sp
+                )
+                Spacer(Modifier.width(u * 0.018f))
+                Box(Modifier.width(u * 0.006f).height(u * 0.022f).background(SwitchColors.Teal))
+                Spacer(Modifier.width(u * 0.018f))
+                Text(
+                    "$totalEntries ${if (totalEntries == 1) "jogo" else "jogos"}",
+                    color = SwitchColors.Muted,
+                    fontSize = (u.value * 0.025f).sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+
             // Fileira de jogos + espaços vazios
             val emptyCount = (MIN_SLOTS - entries.size).coerceAtLeast(2)
             LazyRow(
