@@ -956,7 +956,6 @@ class MainActivity : ComponentActivity() {
             }
         }
         }
-    }
 
     @Composable
     private fun StartupIntroScreen() {
