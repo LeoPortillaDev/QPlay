@@ -368,6 +368,7 @@ fun EditPage(
     draftEmulator: String,
     onDraftEmulator: (String) -> Unit,
     isNupGame: Boolean,
+    isAndroidNative: Boolean,
     nupOptions: List<EmulatorOption>,
     draftNupApp: String,
     onDraftNupApp: (String) -> Unit,
@@ -381,7 +382,14 @@ fun EditPage(
     onCancel: () -> Unit
 ) {
     var selectedSection by remember { mutableStateOf("Informações do software") }
-    val sections = listOf("Informações do software", "Nome do jogo", "Grupo / coleção", "Emulador", "Favoritos", "Capa do jogo")
+    val sections = buildList {
+        add("Informações do software")
+        add("Nome do jogo")
+        add("Grupo / coleção")
+        if (!isAndroidNative) add("Emulador")
+        add("Favoritos")
+        add("Capa do jogo")
+    }
     val firstSection = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(80); runCatching { firstSection.requestFocus() } }
 
@@ -484,7 +492,7 @@ fun EditPage(
                                 }
                                 Column(verticalArrangement = Arrangement.spacedBy(u * 0.009f)) {
                                     CompactEditAction("Buscar capa", Icons.Rounded.Search, onSearchCover, u)
-                                    CompactEditAction("Galeria", Icons.Rounded.Image, onGallery, u)
+                                    CompactEditAction("Escolher imagem", Icons.Rounded.Image, onGallery, u)
                                     if (cover != null) CompactEditAction("Remover capa", Icons.Rounded.Delete, onRemoveCover, u, danger = true)
                                 }
                             }
