@@ -6,6 +6,17 @@ plugins {
 }
 
 android {
+    signingConfigs {
+        create("release") {
+            // A chave é fornecida pelo GitHub Actions em tempo de build.
+            // Nunca coloque o arquivo .jks ou senhas no repositório.
+            storeFile = file("qplay-release.jks")
+            storePassword = System.getenv("QPLAY_STORE_PASSWORD")
+            keyAlias = System.getenv("QPLAY_KEY_ALIAS")
+            keyPassword = System.getenv("QPLAY_KEY_PASSWORD")
+        }
+    }
+
     namespace = "com.qplay.launcher"
     compileSdk = 35
 
@@ -13,7 +24,7 @@ android {
         applicationId = "com.qplay.launcher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
+        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
         versionName = "0.1.0"
     }
 
@@ -28,6 +39,13 @@ android {
 
     buildFeatures {
         compose = true
+    }
+
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = false
+        }
     }
 }
 
