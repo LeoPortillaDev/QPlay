@@ -222,7 +222,7 @@ fun SettingsPage(
                             EmulatorOptionGrid(nupOptions, defaultNupApp, onDefaultNupApp, u)
                         }
                         Text(
-                            "O Peanuts continua disponível. Você também pode escolher outro aplicativo instalado que declare suporte a arquivos .NUP.",
+                            "Por enquanto, o QPlay usa a integração própria do Peanuts para abrir .NUP. Aplicativos como leitores de PDF não serão listados.",
                             color = SwitchColors.Muted, fontSize = (u.value * 0.026f).sp
                         )
                         Text("Mostrar na tela inicial", color = SwitchColors.Muted, fontSize = body)
