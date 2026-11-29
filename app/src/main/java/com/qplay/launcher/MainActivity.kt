@@ -317,8 +317,38 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun installedSwitchEmulators(): List<SwitchEmulator> = switchEmulators.filter { e ->
-        runCatching { packageManager.getActivityInfo(ComponentName(e.pkg, e.activity), 0) }.isSuccess
+    /** Emuladores conhecidos pelo QPlay: são os únicos usados no modo Automático. */
+    private fun installedSwitchEmulators(): List<SwitchEmulator> = switchEmulators
+        .filter { e ->
+            runCatching { packageManager.getActivityInfo(ComponentName(e.pkg, e.activity), 0) }.isSuccess
+        }
+        .distinctBy { it.pkg }
+
+    /**
+     * Lista os emuladores conhecidos primeiro e, depois, todos os aplicativos instalados
+     * que possuem uma Activity de inicialização. Os desconhecidos podem ser escolhidos
+     * manualmente: o usuário sabe quais deles aceitam seus arquivos NSP/XCI.
+     */
+    private fun installedEmulatorOptions(): List<SwitchEmulator> {
+        val known = installedSwitchEmulators()
+        val knownPackages = known.map { it.pkg }.toSet()
+        val peanuts = peanutsPackage()
+        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val otherApps = packageManager.queryIntentActivities(launcherIntent, PackageManager.MATCH_ALL)
+            .mapNotNull { resolve ->
+                val activity = resolve.activityInfo ?: return@mapNotNull null
+                val pkg = activity.packageName
+                if (pkg == packageName || pkg == peanuts || pkg in knownPackages || !activity.exported) {
+                    return@mapNotNull null
+                }
+                val label = runCatching {
+                    packageManager.getApplicationLabel(activity.applicationInfo).toString()
+                }.getOrDefault(pkg)
+                SwitchEmulator(label, pkg, activity.name)
+            }
+            .distinctBy { it.pkg }
+            .sortedBy { it.label.lowercase() }
+        return known + otherApps
     }
 
     private fun launchSwitchPackage(game: NupGame, key: String = "") {
@@ -335,16 +365,17 @@ class MainActivity : ComponentActivity() {
         // Não usar Intent implícita: o Android pode encaminhar arquivos a apps sem relação com jogos.
         // Registro em Emulators.kt: usa o primeiro emulador instalado cuja Activity existe de fato
         // (o mesmo pacote "spoofed" pode ser Lemon ou Citron; a Activity decide).
-        val installed = installedSwitchEmulators()
+        val installed = installedEmulatorOptions()
         val prefsLib = getSharedPreferences("qplay_library", MODE_PRIVATE)
         val perGame = prefsLib.getString("edit_emu_$key", "").orEmpty()
         val general = prefsLib.getString("default_emulator", "").orEmpty()
-        // Preferência do jogo > emulador favorito geral > primeiro instalado.
+        // Preferência do jogo > padrão geral > Automático (primeiro emulador reconhecido).
+        // Aplicativos desconhecidos só são usados quando o usuário os seleciona explicitamente.
         val emulator = installed.firstOrNull { it.id == perGame && perGame.isNotEmpty() }
             ?: installed.firstOrNull { it.id == general && general.isNotEmpty() }
-            ?: installed.firstOrNull()
+            ?: installedSwitchEmulators().firstOrNull()
         if (emulator == null) {
-            toast("Nenhum emulador de Switch compatível foi encontrado. Instale um (Lemon, Eden, Yuzu, Sudachi…).", long = true)
+            toast("Nenhum emulador reconhecido automaticamente. Abra as configurações e escolha manualmente o aplicativo que aceita seus arquivos NSP/XCI.", long = true)
             return
         }
         val intent = Intent(Intent.ACTION_VIEW).apply {
@@ -525,7 +556,11 @@ class MainActivity : ComponentActivity() {
         var draftGroup by remember { mutableStateOf("") }
         var draftEmulator by remember { mutableStateOf("") }
         var defaultEmulator by remember { mutableStateOf(prefs.getString("default_emulator", "") ?: "") }
-        val emulatorOptions = remember(refreshToken) { listOf("" to "Automático") + installedSwitchEmulators().map { it.id to it.label } }
+        val emulatorOptions = remember(refreshToken) {
+            listOf("" to "Automático") + installedEmulatorOptions().map { option ->
+                option.id to (if (option.pkg in switchEmulatorPackages) "${option.label} · reconhecido" else option.label)
+            }
+        }
         var draftFavorite by remember { mutableStateOf(false) }
 
         // Página "Buscar capa"

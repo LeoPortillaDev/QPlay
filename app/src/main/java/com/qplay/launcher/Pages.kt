@@ -202,16 +202,16 @@ fun SettingsPage(
                         }
                         SwitchButton("Atualizar biblioteca", onRefresh, icon = Icons.Rounded.Refresh)
                         Text("Emulador favorito para jogos .nsp/.xci", color = SwitchColors.Muted, fontSize = body)
-                        SwitchButton(
-                            "Emulador: " + (emulatorOptions.firstOrNull { it.first == defaultEmulator }?.second ?: "Automático"),
-                            {
-                                val i = emulatorOptions.indexOfFirst { it.first == defaultEmulator }
-                                onDefaultEmulator(emulatorOptions[(i + 1) % emulatorOptions.size].first)
-                            },
-                            primary = defaultEmulator.isNotEmpty()
-                        )
+                        Text("Escolha o emulador padrão para abrir jogos .nsp/.xci", color = SwitchColors.Muted, fontSize = body)
+                        emulatorOptions.forEach { (id, label) ->
+                            SwitchButton(
+                                if (id.isBlank()) "Automático" else label,
+                                { onDefaultEmulator(id) },
+                                primary = defaultEmulator == id
+                            )
+                        }
                         Text(
-                            "Toque para alternar entre os emuladores instalados. Cada jogo pode ter o seu próprio em Personalizar > Emulador. Automático usa o primeiro instalado.",
+                            "Automático usa o primeiro emulador reconhecido pelo QPlay. Se ele não abrir o jogo, escolha manualmente outro aplicativo instalado. Cada jogo também pode ter sua própria escolha em Personalizar > Emulador.",
                             color = SwitchColors.Muted, fontSize = (u.value * 0.026f).sp
                         )
                         Text("Mostrar na tela inicial", color = SwitchColors.Muted, fontSize = body)
@@ -438,15 +438,16 @@ fun EditPage(
                             )
                         }
                         "Emulador" -> {
-                            Text("Emulador usado para abrir este jogo (.nsp/.xci). Automático segue o emulador favorito das configurações.", color = SwitchColors.Muted, fontSize = (u.value * 0.026f).sp)
-                            CompactEditAction(
-                                emulatorOptions.firstOrNull { it.first == draftEmulator }?.second ?: "Automático",
-                                Icons.Rounded.SportsEsports,
-                                {
-                                    val i = emulatorOptions.indexOfFirst { it.first == draftEmulator }
-                                    onDraftEmulator(emulatorOptions[(i + 1) % emulatorOptions.size].first)
-                                }, u, accent = draftEmulator.isNotEmpty()
-                            )
+                            Text("Escolha qual aplicativo deve abrir este jogo (.nsp/.xci). Automático segue o padrão das configurações; se não funcionar, selecione outro da lista.", color = SwitchColors.Muted, fontSize = (u.value * 0.026f).sp)
+                            emulatorOptions.forEach { (id, label) ->
+                                CompactEditAction(
+                                    if (id.isBlank()) "Automático" else label,
+                                    Icons.Rounded.SportsEsports,
+                                    { onDraftEmulator(id) },
+                                    u,
+                                    accent = draftEmulator == id
+                                )
+                            }
                         }
                         "Favoritos" -> {
                             CompactEditAction(
