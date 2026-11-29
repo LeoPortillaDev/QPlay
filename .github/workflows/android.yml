@@ -45,7 +45,7 @@ jobs:
 
       - name: Build APK release assinado
         env:
-          VERSION_CODE: ${{ github.run_id }}
+          VERSION_CODE: ${{ github.run_number }}
           VERSION_NAME: 0.1.0-dev.${{ github.run_number }}
           QPLAY_STORE_PASSWORD: ${{ secrets.QPLAY_STORE_PASSWORD }}
           QPLAY_KEY_ALIAS: ${{ secrets.QPLAY_KEY_ALIAS }}
