@@ -344,7 +344,6 @@ class GameMenuAccessibilityService : AccessibilityService() {
     private fun closeAllExceptFrontend(message: String = "Fechando os apps…") {
         val dex = dexDisplayId()
         if (dex != null && canForceStop()) {
-            hideMenu()
             foregroundPackage = null
             prefs.edit().remove("dirty_pkg").apply()
             val peanuts = listOfNotNull(prefs.getString("peanuts_pkg", null), prefs.getString("last_emulator_pkg", null)) +
