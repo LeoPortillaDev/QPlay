@@ -209,7 +209,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
             launchCoverHideRunnable?.let { handler.removeCallbacks(it) }
             val dismiss = Runnable { hideGameLaunchCover() }
             launchCoverHideRunnable = dismiss
-            handler.postDelayed(dismiss, 950L)
+            handler.postDelayed(dismiss, 2800L)
         }
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
             pkg != packageName && !isSystemPackage(pkg) &&
