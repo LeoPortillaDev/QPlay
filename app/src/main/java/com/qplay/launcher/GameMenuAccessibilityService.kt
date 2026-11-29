@@ -1162,18 +1162,16 @@ class GameMenuAccessibilityService : AccessibilityService() {
     }
 
     private fun endGame() {
-        // DeX (segundo monitor): o Recents não funciona igual; encerra o app do jogo por Informações do app.
+        // Mantém o overlay atual: ele já contém o fundo escuro e o spinner do fechamento.
+        // O fluxo de encerramento abaixo continua sendo o original, inclusive no DeX.
         val dex = dexDisplayId()
         val gamePkg = foregroundPackage ?: prefs.getString("last_emulator_pkg", null)
         if (dex != null && gamePkg != null && canForceStop()) {
-            hideMenu()
             foregroundPackage = null
             prefs.edit().remove("dirty_pkg").apply()
             dexCloseApps(listOf(gamePkg), "Encerrando o jogo…", dex)
             return
         }
-        // Mesmo comando do "Fechar tudo" da biblioteca (que já funciona), com o aviso de encerramento.
-        hideMenu()
         foregroundPackage = null
         prefs.edit().remove("dirty_pkg").apply()
         if (canSwipe()) {
@@ -1186,7 +1184,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
     private fun endGameLegacy() {
         // Se o serviço já "esqueceu" o emulador, usa o último que o QPlay abriu.
         val emulator = foregroundPackage ?: prefs.getString("last_emulator_pkg", null)
-        hideMenu()
+        // Não remover o overlay: o spinner precisa permanecer enquanto o jogo fecha.
         foregroundPackage = null
         if (canSwipe()) {
             // Mesmo caminho que você faz com o dedo (apps recentes > arrastar o cartão para cima),
