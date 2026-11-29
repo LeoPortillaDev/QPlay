@@ -101,6 +101,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
     private var switchPulseRunnable: Runnable? = null
     private var switchSpinRunnable: Runnable? = null
     private var isClosingSoftware = false
+    private var overlayParams: WindowManager.LayoutParams? = null
     private var menuOpenedFromGame = false
 
     // Cores do menu (seguem o tema e a cor de destaque escolhidos no QPlay)
@@ -856,6 +857,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
 
         runCatching {
+            overlayParams = params
             overlayWm?.addView(root, params)
             ServiceDiag.menuOpened++
             overlay = root
@@ -1163,6 +1165,14 @@ class GameMenuAccessibilityService : AccessibilityService() {
         root.setBackgroundColor(0xFF252525.toInt())
         root.isClickable = false
         root.isFocusable = false
+        // Sem isto o Android só enxerga o menu (janela ativa) e não consegue ler/clicar nas telas por baixo
+        // ("Fechar tudo" dos recentes, "Forçar parada"): o fechamento deixava de acontecer.
+        overlayParams?.let { p ->
+            p.flags = p.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            runCatching { overlayWm?.updateViewLayout(root, p) }
+        }
+        // Segurança: a tela de encerramento nunca fica presa.
+        handler.postDelayed({ if (isClosingSoftware) hideMenu() }, 20000L)
         // A barra permanece no topo durante o encerramento.
         switchClosingBanner?.animate()?.translationY(0f)?.setDuration(220L)?.start()
     }
@@ -1184,8 +1194,12 @@ class GameMenuAccessibilityService : AccessibilityService() {
             dexCloseApps(listOf(gamePkg), "Fechando o software...", dex)
             return
         }
-        // Android não oferece API pública para matar outro app: usar Informações do app
-        // e confirmar Forçar parada é o caminho preciso para encerrar apenas este jogo.
+        // Celular: mesmo comando do "Fechar tudo (menos o QPlay)", que é o caminho que funciona.
+        if (canSwipe()) {
+            closeAllExceptFrontend("Fechando o software...")
+            return
+        }
+        // Reserva: Informações do app + Forçar parada.
         if (gamePkg != null && canForceStop()) {
             forceStop(gamePkg, "Fechando o software...") {
                 handler.postDelayed({ hideCover() }, 900L)
@@ -1406,8 +1420,8 @@ class GameMenuAccessibilityService : AccessibilityService() {
             bringQPlayToFront(displayId)
             // As janelas de Informações do app ficam abertas no DeX; traz o QPlay de novo caso ainda esteja atrás.
             handler.postDelayed({ bringQPlayToFront(displayId) }, 700)
-            val remaining = (25000L - (System.currentTimeMillis() - coverShownAt)).coerceAtLeast(0L)
-            handler.postDelayed({ hideCover() }, remaining + 900)
+            val remaining = (2500L - (System.currentTimeMillis() - coverShownAt)).coerceAtLeast(0L)
+            handler.postDelayed({ hideCover() }, remaining + 400)
         }
 
         fun next() {
@@ -1454,11 +1468,11 @@ class GameMenuAccessibilityService : AccessibilityService() {
                         if (focusedPackage()?.contains("settings", ignoreCase = true) == true) {
                             performGlobalAction(GLOBAL_ACTION_BACK)
                         }
-                        handler.postDelayed({ next() }, 500)
-                    } else handler.postDelayed(this, 180)
+                        handler.postDelayed({ next() }, 250)
+                    } else handler.postDelayed(this, 120)
                 }
             }
-            handler.postDelayed(tick, 600)
+            handler.postDelayed(tick, 350)
         }
         next()
     }
