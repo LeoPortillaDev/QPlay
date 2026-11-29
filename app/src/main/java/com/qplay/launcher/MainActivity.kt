@@ -490,6 +490,9 @@ class MainActivity : ComponentActivity() {
             if (valid) result["$peanuts/$activity"] = NupHandler("Peanuts", peanuts, activity, null)
         }
 
+        // Também exclui qualquer emulador que tenha sido detectado dinamicamente para NSP/XCI.
+        // Isso cobre versões/variantes cujo packageId não esteja no cadastro fixo.
+        val switchPackages = (switchEmulatorPackages + installedEmulatorOptions().map { it.pkg }).toSet()
         val nupIntents = listOf("application/x-nup", "application/octet-stream", "*/*").map { mime ->
             Intent(Intent.ACTION_VIEW)
                 .addCategory(Intent.CATEGORY_DEFAULT)
@@ -501,8 +504,8 @@ class MainActivity : ComponentActivity() {
             val activity = resolve.activityInfo ?: return@forEach
             val app = activity.applicationInfo
             val pkg = activity.packageName
-            // Emuladores de Switch (Eden, Citron, Yuzu etc.) pertencem à lista NSP/XCI.
-            if (pkg == packageName || pkg == peanuts || pkg in switchEmulatorPackages ||
+            // Eden, Citron, Yuzu e qualquer outro emulador NSP/XCI ficam fora da lista NUP.
+            if (pkg == packageName || pkg == peanuts || pkg in switchPackages ||
                 pkg in blockedAliases || !activity.exported ||
                 app.category != android.content.pm.ApplicationInfo.CATEGORY_GAME) return@forEach
             val label = runCatching { packageManager.getApplicationLabel(app).toString() }.getOrDefault(pkg)
