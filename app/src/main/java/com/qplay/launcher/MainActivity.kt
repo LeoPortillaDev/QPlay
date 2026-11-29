@@ -429,63 +429,73 @@ class MainActivity : ComponentActivity() {
         .distinctBy { it.pkg }
 
     /**
-     * Lista os emuladores conhecidos primeiro e, depois, todos os aplicativos instalados
-     * que possuem uma Activity de inicialização. Os desconhecidos podem ser escolhidos
-     * manualmente: o usuário sabe quais deles aceitam seus arquivos NSP/XCI.
+     * Emuladores conhecidos aparecem mesmo quando não publicam filtros MIME completos.
+     * Outros apps só aparecem quando declaram aceitar exatamente NSP ou XCI.
      */
     private fun installedEmulatorOptions(): List<SwitchEmulator> {
         val known = installedSwitchEmulators()
         val knownPackages = known.map { it.pkg }.toSet()
         val peanuts = peanutsPackage()
-
-        // Não listar a tela inicial dos aplicativos. Procurar somente Activities
-        // que declaram aceitar ACTION_VIEW para arquivos NSP ou XCI via content://.
-        // Assim, a seleção manual entrega o arquivo ao emulador, em vez de só abrir seu menu.
         val fileHandlers = listOf(
             "application/x-nx-nsp" to "content://qplay.invalid/game.nsp",
             "application/x-nx-xci" to "content://qplay.invalid/game.xci"
         ).flatMap { (mime, sampleUri) ->
-            val viewIntent = Intent(Intent.ACTION_VIEW)
+            val intent = Intent(Intent.ACTION_VIEW)
                 .addCategory(Intent.CATEGORY_DEFAULT)
                 .setDataAndType(Uri.parse(sampleUri), mime)
-            packageManager.queryIntentActivities(viewIntent, PackageManager.MATCH_ALL)
+            packageManager.queryIntentActivities(intent, PackageManager.MATCH_ALL)
         }
 
-        val otherApps = fileHandlers
-            .mapNotNull { resolve ->
-                val activity = resolve.activityInfo ?: return@mapNotNull null
-                val filter = resolve.filter ?: return@mapNotNull null
-                val pkg = activity.packageName
-                val declaredTypes = buildList {
-                    val iterator = filter.typesIterator()
-                    while (iterator.hasNext()) add(iterator.next())
-                }
-                // Exigir MIME exato e esquema content://. Filtros genéricos */* não qualificam.
-                val exactNspOrXci = declaredTypes.any { it == "application/x-nx-nsp" || it == "application/x-nx-xci" }
-                if (!exactNspOrXci || !filter.hasDataScheme("content") ||
-                    pkg == packageName || pkg == peanuts || pkg in knownPackages || !activity.exported) {
-                    return@mapNotNull null
-                }
-                val label = runCatching {
-                    packageManager.getApplicationLabel(activity.applicationInfo).toString()
-                }.getOrDefault(pkg)
-                SwitchEmulator(label, pkg, activity.name)
-            }
-            .distinctBy { it.id }
-            .sortedBy { it.label.lowercase() }
+        val otherApps = fileHandlers.mapNotNull { resolve ->
+            val activity = resolve.activityInfo ?: return@mapNotNull null
+            val filter = resolve.filter ?: return@mapNotNull null
+            val pkg = activity.packageName
+            val exactType = buildList {
+                val iterator = filter.typesIterator()
+                while (iterator.hasNext()) add(iterator.next())
+            }.any { it == "application/x-nx-nsp" || it == "application/x-nx-xci" }
+            // Não exigir hasDataScheme("content"): muitos emuladores declaram o MIME
+            // correto sem restringir o esquema, e por isso estavam sumindo da lista.
+            if (!exactType || pkg == packageName || pkg == peanuts ||
+                pkg in knownPackages || !activity.exported) return@mapNotNull null
+            val label = runCatching {
+                packageManager.getApplicationLabel(activity.applicationInfo).toString()
+            }.getOrDefault(pkg)
+            SwitchEmulator(label, pkg, activity.name)
+        }.distinctBy { it.id }.sortedBy { it.label.lowercase() }
 
         return known + otherApps
     }
 
-    /** O formato .NUP é integrado pelo Peanuts. Não listar visualizadores genéricos (PDF, navegador etc.). */
+    /**
+     * Para .NUP, manter o Peanuts e também oferecer outros jogos/apps instalados que
+     * declarem receber arquivos genéricos. O filtro por categoria de jogo evita leitores
+     * de PDF, bancos e aplicativos comuns que aceitam */* mas não são executores de jogos.
+     */
     private fun installedNupHandlers(): List<NupHandler> {
-        val peanuts = peanutsPackage() ?: return emptyList()
-        val activity = "dev.peanuts.launch.LaunchActivity"
-        val valid = runCatching {
-            val info = packageManager.getActivityInfo(ComponentName(peanuts, activity), 0)
-            info.exported
-        }.getOrDefault(false)
-        return if (valid) listOf(NupHandler("Peanuts", peanuts, activity, null)) else emptyList()
+        val result = linkedMapOf<String, NupHandler>()
+        val peanuts = peanutsPackage()
+        if (peanuts != null) {
+            val activity = "dev.peanuts.launch.LaunchActivity"
+            val valid = runCatching {
+                packageManager.getActivityInfo(ComponentName(peanuts, activity), 0).exported
+            }.getOrDefault(false)
+            if (valid) result["$peanuts/$activity"] = NupHandler("Peanuts", peanuts, activity, null)
+        }
+
+        val intent = Intent(Intent.ACTION_VIEW)
+            .addCategory(Intent.CATEGORY_DEFAULT)
+            .setDataAndType(Uri.parse("content://qplay.invalid/game.nup"), "application/octet-stream")
+        packageManager.queryIntentActivities(intent, PackageManager.MATCH_ALL).forEach { resolve ->
+            val activity = resolve.activityInfo ?: return@forEach
+            val app = activity.applicationInfo
+            val pkg = activity.packageName
+            if (pkg == packageName || pkg == peanuts || !activity.exported ||
+                app.category != android.content.pm.ApplicationInfo.CATEGORY_GAME) return@forEach
+            val label = runCatching { packageManager.getApplicationLabel(app).toString() }.getOrDefault(pkg)
+            result["$pkg/${activity.name}"] = NupHandler(label, pkg, activity.name, "application/octet-stream")
+        }
+        return result.values.sortedBy { it.label.lowercase() }
     }
 
     private fun launchSwitchPackage(game: NupGame, key: String = "") {
