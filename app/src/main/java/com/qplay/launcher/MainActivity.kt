@@ -333,8 +333,21 @@ class MainActivity : ComponentActivity() {
         val known = installedSwitchEmulators()
         val knownPackages = known.map { it.pkg }.toSet()
         val peanuts = peanutsPackage()
-        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val otherApps = packageManager.queryIntentActivities(launcherIntent, PackageManager.MATCH_ALL)
+
+        // Não listar a tela inicial dos aplicativos. Procurar somente Activities
+        // que declaram aceitar ACTION_VIEW para arquivos NSP ou XCI via content://.
+        // Assim, a seleção manual entrega o arquivo ao emulador, em vez de só abrir seu menu.
+        val fileHandlers = listOf(
+            "application/x-nx-nsp" to "content://qplay.invalid/game.nsp",
+            "application/x-nx-xci" to "content://qplay.invalid/game.xci"
+        ).flatMap { (mime, sampleUri) ->
+            val viewIntent = Intent(Intent.ACTION_VIEW)
+                .addCategory(Intent.CATEGORY_DEFAULT)
+                .setDataAndType(Uri.parse(sampleUri), mime)
+            packageManager.queryIntentActivities(viewIntent, PackageManager.MATCH_ALL)
+        }
+
+        val otherApps = fileHandlers
             .mapNotNull { resolve ->
                 val activity = resolve.activityInfo ?: return@mapNotNull null
                 val pkg = activity.packageName
@@ -346,8 +359,9 @@ class MainActivity : ComponentActivity() {
                 }.getOrDefault(pkg)
                 SwitchEmulator(label, pkg, activity.name)
             }
-            .distinctBy { it.pkg }
+            .distinctBy { it.id }
             .sortedBy { it.label.lowercase() }
+
         return known + otherApps
     }
 
