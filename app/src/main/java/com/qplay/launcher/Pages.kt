@@ -87,7 +87,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /** App instalado que pode aparecer na biblioteca. */
-data class InstalledApp(val name: String, val packageName: String, val isGame: Boolean)
+data class InstalledApp(val name: String, val packageName: String, val isGame: Boolean, val icon: ImageBitmap? = null)
+data class EmulatorOption(val id: String, val label: String, val packageName: String, val icon: ImageBitmap? = null)
 
 private val BackOk = listOf(ButtonHint("B", "Voltar"), ButtonHint("A", "OK"))
 
@@ -117,9 +118,12 @@ fun SettingsPage(
     libraryFilter: String,
     onFilter: (String) -> Unit,
     onClearCatalog: () -> Unit,
-    emulatorOptions: List<Pair<String, String>>,
+    emulatorOptions: List<EmulatorOption>,
     defaultEmulator: String,
     onDefaultEmulator: (String) -> Unit,
+    nupOptions: List<EmulatorOption>,
+    defaultNupApp: String,
+    onDefaultNupApp: (String) -> Unit,
     peanutsStatus: String,
     version: String,
     uiSoundsEnabled: Boolean,
@@ -202,16 +206,20 @@ fun SettingsPage(
                         }
                         SwitchButton("Atualizar biblioteca", onRefresh, icon = Icons.Rounded.Refresh)
                         Text("Emulador favorito para jogos .nsp/.xci", color = SwitchColors.Muted, fontSize = body)
-                        Text("Escolha o emulador padrão para abrir jogos .nsp/.xci", color = SwitchColors.Muted, fontSize = body)
-                        emulatorOptions.forEach { (id, label) ->
-                            SwitchButton(
-                                if (id.isBlank()) "Automático" else label,
-                                { onDefaultEmulator(id) },
-                                primary = defaultEmulator == id
-                            )
+                        Text("Toque no logo para definir o aplicativo padrão.", color = SwitchColors.Muted, fontSize = (u.value * 0.026f).sp)
+                        EmulatorOptionGrid(emulatorOptions, defaultEmulator, onDefaultEmulator, u)
+                        Text(
+                            "Automático usa o primeiro emulador reconhecido pelo QPlay. Cada jogo também pode ter sua própria escolha em Personalizar > Emulador.",
+                            color = SwitchColors.Muted, fontSize = (u.value * 0.026f).sp
+                        )
+                        Text("Aplicativo favorito para arquivos .NUP", color = SwitchColors.Muted, fontSize = body)
+                        if (nupOptions.isEmpty()) {
+                            Text("Nenhum app compatível com .NUP foi detectado. O Peanuts aparecerá aqui quando estiver instalado.", color = SwitchColors.Muted, fontSize = (u.value * 0.026f).sp)
+                        } else {
+                            EmulatorOptionGrid(nupOptions, defaultNupApp, onDefaultNupApp, u)
                         }
                         Text(
-                            "Automático usa o primeiro emulador reconhecido pelo QPlay. Se ele não abrir o jogo, escolha manualmente outro aplicativo instalado. Cada jogo também pode ter sua própria escolha em Personalizar > Emulador.",
+                            "O Peanuts continua disponível. Você também pode escolher outro aplicativo instalado que declare suporte a arquivos .NUP.",
                             color = SwitchColors.Muted, fontSize = (u.value * 0.026f).sp
                         )
                         Text("Mostrar na tela inicial", color = SwitchColors.Muted, fontSize = body)
@@ -349,7 +357,7 @@ fun EditPage(
     onDraftTitle: (String) -> Unit,
     draftGroup: String,
     onDraftGroup: (String) -> Unit,
-    emulatorOptions: List<Pair<String, String>>,
+    emulatorOptions: List<EmulatorOption>,
     draftEmulator: String,
     onDraftEmulator: (String) -> Unit,
     favorite: Boolean,
@@ -439,15 +447,7 @@ fun EditPage(
                         }
                         "Emulador" -> {
                             Text("Escolha qual aplicativo deve abrir este jogo (.nsp/.xci). Automático segue o padrão das configurações; se não funcionar, selecione outro da lista.", color = SwitchColors.Muted, fontSize = (u.value * 0.026f).sp)
-                            emulatorOptions.forEach { (id, label) ->
-                                CompactEditAction(
-                                    if (id.isBlank()) "Automático" else label,
-                                    Icons.Rounded.SportsEsports,
-                                    { onDraftEmulator(id) },
-                                    u,
-                                    accent = draftEmulator == id
-                                )
-                            }
+                            EmulatorOptionGrid(emulatorOptions, draftEmulator, onDraftEmulator, u)
                         }
                         "Favoritos" -> {
                             CompactEditAction(
@@ -620,6 +620,62 @@ private fun CoverResultTile(hit: CoverCatalog.Hit, onClick: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun EmulatorOptionGrid(
+    options: List<EmulatorOption>,
+    selected: String,
+    onSelect: (String) -> Unit,
+    unit: androidx.compose.ui.unit.Dp
+) {
+    options.chunked(4).forEach { rowOptions ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            rowOptions.forEach { option ->
+                var focused by remember { mutableStateOf(false) }
+                val uiSound = LocalUiSound.current
+                val activate = { uiSound(true); onSelect(option.id) }
+                val shape = RoundedCornerShape(6.dp)
+                Column(
+                    Modifier.weight(1f)
+                        .onFocusChanged { focused = it.isFocused; if (it.isFocused) uiSound(false) }
+                        .clip(shape)
+                        .background(if (selected == option.id) SwitchColors.Surface else SwitchColors.Card)
+                        .border(
+                            if (focused) 3.dp else 2.dp,
+                            if (focused) SwitchColors.Cyan else if (selected == option.id) SwitchColors.Teal else SwitchColors.Border,
+                            shape
+                        )
+                        .gamepadA(activate)
+                        .combinedClickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = activate
+                        )
+                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (option.icon != null) {
+                        Image(bitmap = option.icon, contentDescription = option.label, modifier = Modifier.size(unit * 0.075f), contentScale = ContentScale.Fit)
+                    } else {
+                        Icon(Icons.Rounded.SportsEsports, contentDescription = option.label, tint = SwitchColors.Muted, modifier = Modifier.size(unit * 0.075f))
+                    }
+                    Text(
+                        option.label,
+                        color = if (selected == option.id) SwitchColors.Teal else SwitchColors.Ink,
+                        fontSize = (unit.value * 0.021f).sp,
+                        fontWeight = if (selected == option.id) FontWeight.Bold else FontWeight.Normal,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                }
+            }
+            repeat(4 - rowOptions.size) { Spacer(Modifier.weight(1f)) }
+        }
+    }
+}
+
 /* ================================================================== */
 /* Aplicativos (escolher o que aparece na tela inicial)                 */
 /* ================================================================== */
@@ -638,7 +694,7 @@ fun AppsPage(
         val first = remember { FocusRequester() }
         LaunchedEffect(apps.isNotEmpty()) { if (apps.isNotEmpty()) { delay(80); runCatching { first.requestFocus() } } }
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 230.dp),
+            columns = GridCells.Adaptive(minSize = 112.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(4.dp),
@@ -646,8 +702,11 @@ fun AppsPage(
         ) {
             items(apps.size, key = { apps[it].packageName }) { index ->
                 val app = apps[index]
-                AppRow(
-                    app, app.packageName in selected, { onToggle(app.packageName) }, { onLaunch(app.packageName) },
+                AppTile(
+                    app,
+                    app.packageName in selected,
+                    { onToggle(app.packageName) },
+                    { onLaunch(app.packageName) },
                     if (index == 0) Modifier.focusRequester(first) else Modifier
                 )
             }
@@ -657,19 +716,13 @@ fun AppsPage(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AppRow(app: InstalledApp, selected: Boolean, onToggle: () -> Unit, onLaunch: () -> Unit, modifier: Modifier) {
+private fun AppTile(app: InstalledApp, selected: Boolean, onToggle: () -> Unit, onLaunch: () -> Unit, modifier: Modifier) {
     var focused by remember { mutableStateOf(false) }
     val uiSound = LocalUiSound.current
     val activate = { uiSound(true); onToggle() }
-    val shape = RoundedCornerShape(4.dp)
-    val borderColor = when {
-        focused -> SwitchColors.Cyan
-        selected -> SwitchColors.Teal
-        else -> SwitchColors.Border
-    }
-    Row(
-        modifier
-            .fillMaxWidth()
+    val shape = RoundedCornerShape(6.dp)
+    Column(
+        modifier.fillMaxWidth()
             .onFocusChanged { focused = it.isFocused; if (it.isFocused) uiSound(false) }
             .gamepadA(activate)
             .combinedClickable(
@@ -679,14 +732,34 @@ private fun AppRow(app: InstalledApp, selected: Boolean, onToggle: () -> Unit, o
                 onLongClick = onLaunch
             )
             .background(SwitchColors.Surface, shape)
-            .border(if (focused) 3.dp else 2.dp, borderColor, shape)
-            .padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .border(
+                if (focused) 3.dp else 2.dp,
+                if (focused) SwitchColors.Cyan else if (selected) SwitchColors.Teal else SwitchColors.Border,
+                shape
+            )
+            .padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(app.name, color = SwitchColors.Ink, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(if (app.isGame) "JOGO ANDROID" else "APLICATIVO ANDROID", color = SwitchColors.Muted, fontSize = 9.sp)
+        Box(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
+            if (app.icon != null) {
+                Image(bitmap = app.icon, contentDescription = app.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(8.dp))
+            } else {
+                Icon(Icons.Rounded.Apps, null, tint = SwitchColors.Muted, modifier = Modifier.size(42.dp))
+            }
+            if (selected) {
+                Icon(Icons.Rounded.Check, "Selecionado", tint = SwitchColors.Teal, modifier = Modifier.align(Alignment.TopEnd).size(18.dp))
+            }
         }
-        Checkbox(checked = selected, onCheckedChange = null, colors = CheckboxDefaults.colors(checkedColor = SwitchColors.Teal))
+        Text(
+            app.name,
+            color = if (selected || focused) SwitchColors.Teal else SwitchColors.Ink,
+            fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Normal,
+            fontSize = 11.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
+        Text(if (app.isGame) "JOGO" else "APP", color = SwitchColors.Muted, fontSize = 8.sp)
     }
 }
