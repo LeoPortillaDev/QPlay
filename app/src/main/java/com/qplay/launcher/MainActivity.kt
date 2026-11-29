@@ -276,15 +276,11 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Tenta liberar uma instância anterior do emulador antes de abrir outro jogo.
-     * killBackgroundProcesses é best-effort: o Android pode preservar processos em uso.
-     */
-    /**
      * Abre o jogo sem forçar parada do emulador nem abrir as Informações do Android.
      * A animação do QPlay já cobre a transição; reiniciar o emulador aqui só acrescentava
      * uma tela intermediária e fazia a abertura parecer um segundo boot.
      */
-    private fun startFresh(emulatorPkg: String, intent: Intent, forceStop: Boolean = false, onError: () -> Unit) {
+    private fun startFresh(emulatorPkg: String, intent: Intent, onError: () -> Unit) {
         val prefs = getSharedPreferences("qplay_library", MODE_PRIVATE)
         prefs.edit().putString("last_emulator_pkg", emulatorPkg).apply()
         try {
@@ -311,7 +307,7 @@ class MainActivity : ComponentActivity() {
             data = game.uri
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        startFresh(pkg, intent, forceStop = true) {
+        startFresh(pkg, intent) {
             toast("O Peanuts não aceitou abrir este arquivo. Vamos validar a integração com esta versão.", long = true)
         }
     }
@@ -351,7 +347,7 @@ class MainActivity : ComponentActivity() {
             setDataAndType(game.uri, mime)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        startFresh(emulator.pkg, intent, forceStop = true) {
+        startFresh(emulator.pkg, intent) {
             toast("${emulator.label} não conseguiu abrir este arquivo. Confira se a pasta de jogos também está cadastrada nele.", long = true)
         }
     }
