@@ -121,6 +121,14 @@ import java.io.File
 import java.io.InputStream
 
 private data class NupGame(val name: String, val uri: Uri, val fileName: String)
+private data class NupHandler(
+    val label: String,
+    val pkg: String,
+    val activity: String,
+    val mimeType: String?
+) {
+    val id: String get() = "$pkg/$activity"
+}
 
 /**
  * Um item da fileira de jogos: arquivo .nup (via Peanuts) ou app Android instalado.
@@ -207,7 +215,7 @@ class MainActivity : ComponentActivity() {
             .mapNotNull { it.activityInfo?.applicationInfo }
             .distinctBy { it.packageName }
             .filter { it.packageName != packageName && it.packageName != peanuts }
-            .map { InstalledApp(packageManager.getApplicationLabel(it).toString(), it.packageName, it.category == android.content.pm.ApplicationInfo.CATEGORY_GAME) }
+            .map { InstalledApp(packageManager.getApplicationLabel(it).toString(), it.packageName, it.category == android.content.pm.ApplicationInfo.CATEGORY_GAME, appIcon(it.packageName)) }
             .sortedWith(compareByDescending<InstalledApp> { it.isGame }.thenBy { it.name.lowercase() })
     }
 
@@ -302,18 +310,26 @@ class MainActivity : ComponentActivity() {
             launchSwitchPackage(game, key)
             return
         }
-        val pkg = peanutsPackage()
-        if (pkg == null) {
-            toast("Peanuts Native não foi encontrado.", long = true)
+        val handlers = installedNupHandlers()
+        val prefs = getSharedPreferences("qplay_library", MODE_PRIVATE)
+        val preferredId = prefs.getString("default_nup_app", "").orEmpty()
+        val peanuts = peanutsPackage()
+        // Mantém o Peanuts como fallback conhecido, mas permite escolher qualquer outro app compatível.
+        val handler = handlers.firstOrNull { it.id == preferredId && preferredId.isNotBlank() }
+            ?: handlers.firstOrNull { it.pkg == peanuts }
+            ?: handlers.firstOrNull()
+        if (handler == null) {
+            toast("Nenhum aplicativo compatível com arquivos .NUP foi encontrado.", long = true)
             return
         }
         val intent = Intent(Intent.ACTION_VIEW).apply {
-            component = ComponentName(pkg, "dev.peanuts.launch.LaunchActivity")
-            data = game.uri
+            component = ComponentName(handler.pkg, handler.activity)
+            if (handler.mimeType.isNullOrBlank()) data = game.uri
+            else setDataAndType(game.uri, handler.mimeType)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        startFresh(pkg, intent) {
-            toast("O Peanuts não aceitou abrir este arquivo. Vamos validar a integração com esta versão.", long = true)
+        startFresh(handler.pkg, intent) {
+            toast("${handler.label} não conseguiu abrir este arquivo .NUP.", long = true)
         }
     }
 
@@ -363,6 +379,36 @@ class MainActivity : ComponentActivity() {
             .sortedBy { it.label.lowercase() }
 
         return known + otherApps
+    }
+
+    /** Apps que declaram aceitar arquivos .NUP. O Peanuts permanece disponível pela integração já existente. */
+    private fun installedNupHandlers(): List<NupHandler> {
+        val peanuts = peanutsPackage()
+        val handlers = mutableListOf<NupHandler>()
+        val peanutsActivity = "dev.peanuts.launch.LaunchActivity"
+        if (peanuts != null && runCatching {
+                packageManager.getActivityInfo(ComponentName(peanuts, peanutsActivity), 0)
+            }.isSuccess
+        ) {
+            handlers.add(NupHandler("Peanuts", peanuts, peanutsActivity, null))
+        }
+
+        val sampleUri = Uri.parse("content://qplay.invalid/game.nup")
+        val probes = listOf<String?>(null, "application/octet-stream", "application/x-nup", "application/x-nx-nup", "application/zip", "*/*")
+        val discovered = probes.flatMap { mime ->
+            val intent = Intent(Intent.ACTION_VIEW).addCategory(Intent.CATEGORY_DEFAULT)
+            if (mime == null) intent.data = sampleUri else intent.setDataAndType(sampleUri, mime)
+            packageManager.queryIntentActivities(intent, PackageManager.MATCH_ALL).mapNotNull { resolve ->
+                val activity = resolve.activityInfo ?: return@mapNotNull null
+                val pkg = activity.packageName
+                if (pkg == packageName || pkg == peanuts || !activity.exported) return@mapNotNull null
+                val label = runCatching {
+                    packageManager.getApplicationLabel(activity.applicationInfo).toString()
+                }.getOrDefault(pkg)
+                NupHandler(label, pkg, activity.name, mime)
+            }
+        }
+        return (handlers + discovered).distinctBy { it.id }.sortedBy { it.label.lowercase() }
     }
 
     private fun launchSwitchPackage(game: NupGame, key: String = "") {
@@ -570,9 +616,20 @@ class MainActivity : ComponentActivity() {
         var draftGroup by remember { mutableStateOf("") }
         var draftEmulator by remember { mutableStateOf("") }
         var defaultEmulator by remember { mutableStateOf(prefs.getString("default_emulator", "") ?: "") }
+        var defaultNupApp by remember { mutableStateOf(prefs.getString("default_nup_app", "") ?: "") }
         val emulatorOptions = remember(refreshToken) {
-            listOf("" to "Automático") + installedEmulatorOptions().map { option ->
-                option.id to (if (option.pkg in switchEmulatorPackages) "${option.label} · reconhecido" else option.label)
+            listOf(EmulatorOption("", "Automático", "", null)) + installedEmulatorOptions().map { option ->
+                EmulatorOption(
+                    option.id,
+                    if (option.pkg in switchEmulatorPackages) "${option.label} · reconhecido" else option.label,
+                    option.pkg,
+                    appIcon(option.pkg)
+                )
+            }
+        }
+        val nupOptions = remember(refreshToken, peanuts) {
+            installedNupHandlers().map { handler ->
+                EmulatorOption(handler.id, handler.label, handler.pkg, appIcon(handler.pkg))
             }
         }
         var draftFavorite by remember { mutableStateOf(false) }
@@ -866,6 +923,12 @@ class MainActivity : ComponentActivity() {
                     onClearCatalog = { CoverCatalog.clearCache(applicationContext); toast("Cache do catálogo limpo") },
                     emulatorOptions = emulatorOptions,
                     defaultEmulator = defaultEmulator,
+                    nupOptions = nupOptions,
+                    defaultNupApp = defaultNupApp,
+                    onDefaultNupApp = { id ->
+                        defaultNupApp = id
+                        prefs.edit().putString("default_nup_app", id).apply()
+                    },
                     onDefaultEmulator = { id ->
                         defaultEmulator = id
                         prefs.edit().putString("default_emulator", id).apply()
