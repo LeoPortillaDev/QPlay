@@ -97,6 +97,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
     private var switchPulseRunnable: Runnable? = null
     private var switchSpinRunnable: Runnable? = null
     private var isClosingSoftware = false
+    private var menuOpenedFromGame = false
 
     // Cores do menu (seguem o tema e a cor de destaque escolhidos no QPlay)
     private var dark = false
@@ -355,7 +356,6 @@ class GameMenuAccessibilityService : AccessibilityService() {
             android.widget.Toast.makeText(this, "Desligue e ligue o serviço do QPlay em Acessibilidade (nova permissão).", android.widget.Toast.LENGTH_LONG).show()
             return
         }
-        hideMenu()
         showCover(message, touchable = false)
         nativeRecentsMode = false
         val opened = runCatching { performGlobalAction(GLOBAL_ACTION_RECENTS) }.getOrDefault(false)
@@ -613,6 +613,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
         selected = 0
         switchSelectedIndex = 1 // Padrão em "Fechar" como no HTML; DPAD/L1/R1 alterna com "Voltar ao menu"
         isClosingSoftware = false
+        menuOpenedFromGame = isSupportedEmulator(foregroundPackage)
         mode = MenuMode.MAIN
         lastAxisX = 0
         lastAxisY = 0
@@ -873,23 +874,19 @@ class GameMenuAccessibilityService : AccessibilityService() {
             return
         }
 
-        // Opção 2: Fechar o jogo usando exatamente a função endGame() do serviço
+        // Fecha o jogo se o menu veio de um emulador; na biblioteca, fecha o QPlay.
         if (isClosingSoftware) return
         isClosingSoftware = true
         playSwitchCloseSound(onlyConfirm = false)
-
         switchActionViews.getOrNull(index)?.animate()
             ?.scaleX(0.98f)?.scaleY(0.98f)?.setDuration(90L)
             ?.withEndAction {
                 switchActionViews.getOrNull(index)?.animate()
                     ?.scaleX(1f)?.scaleY(1f)?.setDuration(90L)?.start()
             }?.start()
-
-        switchClosingBanner?.animate()?.translationY(0f)?.setDuration(200L)?.start()
-
         handler.postDelayed({
-            hideMenu()
-            endGame()
+            beginClosingUi()
+            if (menuOpenedFromGame) endGame() else closeQPlayFromLauncher()
         }, 420L)
     }
 
@@ -1134,6 +1131,33 @@ class GameMenuAccessibilityService : AccessibilityService() {
         runCatching { startActivity(intent) }
     }
 
+    /** Fecha apenas a tarefa do QPlay quando o menu foi aberto na biblioteca. */
+    private fun closeQPlayFromLauncher() {
+        handler.postDelayed({
+            hideMenu()
+            runCatching {
+                (getSystemService(ACTIVITY_SERVICE) as ActivityManager).appTasks
+                    .firstOrNull()?.finishAndRemoveTask()
+            }
+            handler.postDelayed({ performGlobalAction(GLOBAL_ACTION_HOME) }, 180L)
+        }, 1500L)
+    }
+
+    /** Converte o próprio menu na tela de encerramento, sem criar um segundo overlay. */
+    private fun beginClosingUi() {
+        coverShownAt = System.currentTimeMillis()
+        val root = overlay as? FrameLayout ?: return
+        root.setBackgroundColor(0xFF171B22.toInt())
+        if (root.childCount > 0) {
+            root.getChildAt(0).animate().alpha(0f).setDuration(180L).withEndAction {
+                root.getChildAt(0)?.visibility = View.GONE
+            }.start()
+        }
+        val bannerHeight = dp(84)
+        val targetY = (dispMetrics.heightPixels / 2f) - (bannerHeight / 2f)
+        switchClosingBanner?.animate()?.translationY(targetY)?.setDuration(320L)?.start()
+    }
+
     /** Vai para a biblioteca mantendo o jogo aberto em segundo plano. */
     private fun goToLibrary() {
         hideMenu()
@@ -1142,22 +1166,18 @@ class GameMenuAccessibilityService : AccessibilityService() {
     }
 
     private fun endGame() {
-        // DeX (segundo monitor): o Recents não funciona igual; encerra o app do jogo por Informações do app.
         val dex = dexDisplayId()
         val gamePkg = foregroundPackage ?: prefs.getString("last_emulator_pkg", null)
         if (dex != null && gamePkg != null && canForceStop()) {
-            hideMenu()
             foregroundPackage = null
             prefs.edit().remove("dirty_pkg").apply()
-            dexCloseApps(listOf(gamePkg), "Encerrando o jogo…", dex)
+            dexCloseApps(listOf(gamePkg), "Fechando o software...", dex)
             return
         }
-        // Mesmo comando do "Fechar tudo" da biblioteca (que já funciona), com o aviso de encerramento.
-        hideMenu()
         foregroundPackage = null
         prefs.edit().remove("dirty_pkg").apply()
         if (canSwipe()) {
-            closeAllExceptFrontend("Encerrando o jogo…")
+            closeAllExceptFrontend("Fechando o software...")
             return
         }
         endGameLegacy()
@@ -1166,7 +1186,6 @@ class GameMenuAccessibilityService : AccessibilityService() {
     private fun endGameLegacy() {
         // Se o serviço já "esqueceu" o emulador, usa o último que o QPlay abriu.
         val emulator = foregroundPackage ?: prefs.getString("last_emulator_pkg", null)
-        hideMenu()
         foregroundPackage = null
         if (canSwipe()) {
             // Mesmo caminho que você faz com o dedo (apps recentes > arrastar o cartão para cima),
@@ -1181,7 +1200,10 @@ class GameMenuAccessibilityService : AccessibilityService() {
             return
         }
         performGlobalAction(GLOBAL_ACTION_BACK)
-        handler.postDelayed({ openLibrary() }, 250)
+        handler.postDelayed({
+            openLibrary()
+            handler.postDelayed({ hideCover() }, 900L)
+        }, 250)
         if (emulator != null) {
             handler.postDelayed({
                 runCatching { (getSystemService(ACTIVITY_SERVICE) as ActivityManager).killBackgroundProcesses(emulator) }
@@ -1252,6 +1274,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
         switchPulseRunnable = null
         switchSpinRunnable = null
         isClosingSoftware = false
+        menuOpenedFromGame = false
         switchActionViews = emptyList()
         switchLabelViews = emptyList()
         switchBorderViews = emptyList()
@@ -1458,6 +1481,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
 
     /** Tela de aviso do QPlay por cima das telas do Android enquanto o jogo é encerrado, para não aparecerem. */
     private fun showCover(message: String, touchable: Boolean = true) {
+        if (isClosingSoftware && overlay != null) return
         if (cover != null) return
         coverWm = pickOverlayDisplay()
         coverShownAt = System.currentTimeMillis()
@@ -1526,6 +1550,10 @@ class GameMenuAccessibilityService : AccessibilityService() {
     }
 
     private fun hideCover() {
+        if (isClosingSoftware && overlay != null) {
+            hideMenu()
+            return
+        }
         val view = cover ?: return
         runCatching { coverWm?.removeView(view) }
         cover = null
