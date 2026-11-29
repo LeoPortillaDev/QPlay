@@ -666,6 +666,8 @@ class MainActivity : ComponentActivity() {
         }
         // Declarado depois: tem prioridade. Voltar com o teclado aberto só fecha o teclado.
         BackHandler(enabled = keyboard != null) { keyboard = null }
+        // Na Home, B/Voltar é consumido: não deve encerrar a Activity do QPlay.
+        BackHandler(enabled = screen == Screen.Home && keyboard == null) { }
 
         val entries = remember(games, apps, selectedApps) {
             games.map { Entry(it.uri.toString(), it.name, nup = it) } +
@@ -706,24 +708,32 @@ class MainActivity : ComponentActivity() {
         }
         LaunchedEffect(showGameLoading) {
             if (showGameLoading) {
-                // A mesma introdução da abertura do QPlay; ao terminar, inicia o jogo
-                // sem retornar à Home e sem a antiga espera fixa de 10 segundos.
+                // Fallback visual caso o serviço de acessibilidade não esteja ativo.
                 delay(2_200L)
                 val launch = pendingGameLaunch
                 launch?.invoke()
                 pendingGameLaunch = null
-                // Dá tempo para o Android concluir a troca de Activity antes de retirar a transição.
                 delay(900L)
                 showGameLoading = false
             }
         }
         fun openGameWithLoading(entry: Entry) {
-            pendingGameLaunch = {
+            val launch = {
                 val nup = entry.nup
                 val pkg = entry.pkg
                 if (nup != null) launchNup(nup, entry.key) else if (pkg != null) launchAndroidApp(pkg)
             }
-            showGameLoading = true
+            val service = GameMenuAccessibilityService.instance
+            if (service != null) {
+                // Primeiro instala o overlay do serviço; em seguida inicia o jogo imediatamente por baixo.
+                service.showGameLaunchCover()
+                pendingGameLaunch = null
+                showGameLoading = false
+                launch()
+            } else {
+                pendingGameLaunch = launch
+                showGameLoading = true
+            }
         }
 
         // Botão B do controle = voltar
