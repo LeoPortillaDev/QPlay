@@ -2,10 +2,10 @@ name: Switch Android APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/home-visual-refresh]
   workflow_dispatch:
 
-# Evita acumular execuções: uma nova compilação da main cancela a anterior.
+# Evita acumular execuções: uma nova compilação da mesma branch cancela a anterior.
 concurrency:
   group: qplay-android-${{ github.ref }}
   cancel-in-progress: true
