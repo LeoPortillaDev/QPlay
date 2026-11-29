@@ -451,14 +451,17 @@ class MainActivity : ComponentActivity() {
 
         val otherApps = fileHandlers.mapNotNull { resolve ->
             val activity = resolve.activityInfo ?: return@mapNotNull null
-            val filter = resolve.filter ?: return@mapNotNull null
+            val filter = resolve.filter
             val pkg = activity.packageName
-            val exactType = buildList {
-                val iterator = filter.typesIterator()
-                while (iterator.hasNext()) add(iterator.next())
-            }.any { it == "application/x-nx-nsp" || it == "application/x-nx-xci" }
-            // Não exigir hasDataScheme("content"): muitos emuladores declaram o MIME
-            // correto sem restringir o esquema, e por isso estavam sumindo da lista.
+            val declaredTypes = buildList {
+                val iterator = filter?.typesIterator()
+                while (iterator != null && iterator.hasNext()) add(iterator.next())
+            }
+            val exactType = declaredTypes.any {
+                it == "application/x-nx-nsp" || it == "application/x-nx-xci"
+            }
+            // Alguns emuladores aparecem como app de jogo, mas não expõem ResolveInfo.filter.
+            // Ainda assim, o handler consultado pelo Android identifica a Activity real.
             val gameCategory = activity.applicationInfo.category == android.content.pm.ApplicationInfo.CATEGORY_GAME
             if ((!exactType && !gameCategory) || pkg == packageName || pkg == peanuts ||
                 pkg in knownPackages || pkg in blockedAliases || !activity.exported) return@mapNotNull null
@@ -468,7 +471,7 @@ class MainActivity : ComponentActivity() {
             SwitchEmulator(label, pkg, activity.name)
         }.distinctBy { it.id }.sortedBy { it.label.lowercase() }
 
-        return known + otherApps
+        return (known + otherApps).distinctBy { it.pkg }
     }
 
     /**
@@ -498,7 +501,9 @@ class MainActivity : ComponentActivity() {
             val activity = resolve.activityInfo ?: return@forEach
             val app = activity.applicationInfo
             val pkg = activity.packageName
-            if (pkg == packageName || pkg == peanuts || pkg in blockedAliases || !activity.exported ||
+            // Emuladores de Switch (Eden, Citron, Yuzu etc.) pertencem à lista NSP/XCI.
+            if (pkg == packageName || pkg == peanuts || pkg in switchEmulatorPackages ||
+                pkg in blockedAliases || !activity.exported ||
                 app.category != android.content.pm.ApplicationInfo.CATEGORY_GAME) return@forEach
             val label = runCatching { packageManager.getApplicationLabel(app).toString() }.getOrDefault(pkg)
             result["$pkg/${activity.name}"] = NupHandler(label, pkg, activity.name, "application/octet-stream")
