@@ -405,7 +405,7 @@ class MainActivity : ComponentActivity() {
                 val label = runCatching {
                     packageManager.getApplicationLabel(activity.applicationInfo).toString()
                 }.getOrDefault(pkg)
-                NupHandler(label, pkg, activity.name, mime)
+                NupHandler(label, pkg, activity.name, if (mime == "*/*") "application/octet-stream" else mime)
             }
         }
         return (handlers + discovered).distinctBy { it.id }.sortedBy { it.label.lowercase() }
@@ -628,7 +628,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         val nupOptions = remember(refreshToken, peanuts) {
-            installedNupHandlers().map { handler ->
+            listOf(EmulatorOption("", "Automático", "", null)) + installedNupHandlers().map { handler ->
                 EmulatorOption(handler.id, handler.label, handler.pkg, appIcon(handler.pkg))
             }
         }
