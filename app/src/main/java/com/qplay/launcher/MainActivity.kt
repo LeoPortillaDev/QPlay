@@ -25,6 +25,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +42,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -57,6 +59,12 @@ import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,6 +79,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -506,6 +515,9 @@ class MainActivity : ComponentActivity() {
         var apps by remember { mutableStateOf<List<InstalledApp>>(emptyList()) }
         var peanuts by remember { mutableStateOf<String?>(null) }
         var screen by remember { mutableStateOf(Screen.Home) }
+        var showStartupIntro by remember { mutableStateOf(true) }
+        var showGameLoading by remember { mutableStateOf(false) }
+        var pendingGameLaunch by remember { mutableStateOf<(() -> Unit)?>(null) }
         var scanning by remember { mutableStateOf(false) }
         var refreshToken by remember { mutableIntStateOf(0) }
         var selectedApps by remember { mutableStateOf(prefs.getStringSet("selected_apps", emptySet()).orEmpty()) }
@@ -698,6 +710,32 @@ class MainActivity : ComponentActivity() {
             screen = Screen.Edit
         }
 
+        LaunchedEffect(Unit) {
+            delay(600)
+            playUiTone(ToneGenerator.TONE_PROP_ACK)
+            delay(60)
+            playUiTone(ToneGenerator.TONE_PROP_BEEP2)
+            delay(440)
+            showStartupIntro = false
+        }
+        LaunchedEffect(showGameLoading) {
+            if (showGameLoading) {
+                delay(10_000L)
+                val launch = pendingGameLaunch
+                showGameLoading = false
+                pendingGameLaunch = null
+                launch?.invoke()
+            }
+        }
+        fun openGameWithLoading(entry: Entry) {
+            pendingGameLaunch = {
+                val nup = entry.nup
+                val pkg = entry.pkg
+                if (nup != null) launchNup(nup, entry.key) else if (pkg != null) launchAndroidApp(pkg)
+            }
+            showGameLoading = true
+        }
+
         // Botão B do controle = voltar
         CompositionLocalProvider(
             LocalSwitchKeyboard provides { req: KeyboardRequest -> keyboard = req },
@@ -730,11 +768,7 @@ class MainActivity : ComponentActivity() {
                     avatar = avatarBitmap,
                     scanning = scanning,
                     scanMessage = scanMessage,
-                    onOpen = { e ->
-                        val nup = e.nup
-                        val pkg = e.pkg
-                        if (nup != null) launchNup(nup, e.key) else if (pkg != null) launchAndroidApp(pkg)
-                    },
+                    onOpen = { e -> openGameWithLoading(e) },
                     onEdit = openEdit,
                     onProfile = { settingsCategory = "Perfil"; screen = Screen.Settings },
                     onPickFolder = pickFolder,
@@ -915,6 +949,58 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+            if (showGameLoading) {
+                GameLoadingScreen()
+            } else if (showStartupIntro) {
+                StartupIntroScreen()
+            }
+        }
+        }
+    }
+
+    @Composable
+    private fun StartupIntroScreen() {
+        val rightProgress by animateFloatAsState(1f, animationSpec = tween(450, delayMillis = 300), label = "introJoyCon")
+        val textAlpha by animateFloatAsState(1f, animationSpec = tween(400, delayMillis = 650), label = "introText")
+        Box(Modifier.fillMaxSize().background(Color(0xFFE60012)), contentAlignment = Alignment.Center) {
+            androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.width(56.dp).height(130.dp).border(10.dp, Color.White, RoundedCornerShape(topStart = 34.dp, bottomStart = 34.dp, topEnd = 0.dp, bottomEnd = 0.dp))) {
+                        Box(Modifier.align(Alignment.TopCenter).padding(top = 23.dp).size(22.dp).background(Color.White, androidx.compose.foundation.shape.CircleShape))
+                    }
+                    Box(Modifier.width(56.dp).height(130.dp).graphicsLayer {
+                        translationY = (-85f * (1f - rightProgress)).dp.toPx(); alpha = rightProgress
+                    }.background(Color.White, RoundedCornerShape(topStart = 0.dp, bottomStart = 0.dp, topEnd = 34.dp, bottomEnd = 34.dp))) {
+                        Box(Modifier.align(Alignment.Center).size(22.dp).background(Color(0xFFE60012), androidx.compose.foundation.shape.CircleShape))
+                    }
+                }
+                androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 24.dp).graphicsLayer { alpha = textAlpha }) {
+                    Text("NINTENDO", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 5.sp)
+                    Text("SWITCH", color = Color.White, fontSize = 46.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp, lineHeight = 46.sp)
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun GameLoadingScreen() {
+        val transition = rememberInfiniteTransition(label = "gameLoading")
+        val bob by transition.animateFloat(0f, -9f, infiniteRepeatable(tween(675), repeatMode = RepeatMode.Reverse), label = "joyConPulse")
+        Box(Modifier.fillMaxSize().background(Color(0xFF0D0D0D))) {
+            Row(Modifier.align(Alignment.BottomEnd).padding(end = 84.dp, bottom = 72.dp), horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.width(23.dp).height(54.dp).border(4.dp, Color.White, RoundedCornerShape(topStart = 13.dp, bottomStart = 13.dp, topEnd = 0.dp, bottomEnd = 0.dp))) {
+                        Box(Modifier.align(Alignment.TopCenter).padding(top = 10.dp).size(8.dp).background(Color.White, androidx.compose.foundation.shape.CircleShape))
+                    }
+                    Box(Modifier.width(23.dp).height(54.dp).graphicsLayer { translationY = bob.dp.toPx() }.background(Color.White, RoundedCornerShape(topStart = 0.dp, bottomStart = 0.dp, topEnd = 13.dp, bottomEnd = 13.dp))) {
+                        Box(Modifier.align(Alignment.Center).size(8.dp).background(Color(0xFF0D0D0D), androidx.compose.foundation.shape.CircleShape))
+                    }
+                }
+                androidx.compose.foundation.layout.Column {
+                    Text("NINTENDO", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.5.sp)
+                    Text("SWITCH", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp, lineHeight = 23.sp)
+                }
+            }
         }
     }
 
