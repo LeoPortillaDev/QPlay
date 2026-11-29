@@ -1432,35 +1432,39 @@ class GameMenuAccessibilityService : AccessibilityService() {
         coverShownAt = System.currentTimeMillis()
         loadPalette()
         val view = FrameLayout(this).apply {
-            setBackgroundColor(cPanel)
+            setBackgroundColor(0xFF141414.toInt())
             isClickable = touchable
         }
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
+        val banner = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(28), dp(20), dp(28), dp(20))
+            background = rounded(0xFF262626.toInt(), dp(8))
         }
-        box.addView(TextView(this).apply {
+        val spinner = TextView(this).apply {
+            text = "⠿"
+            textSize = 30f
+            setTextColor(0xFF00FFC6.toInt())
+            gravity = Gravity.CENTER
+        }
+        banner.addView(spinner, LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(18) })
+        banner.addView(TextView(this).apply {
             text = message
-            setTextColor(cInk)
-            textSize = 22f
+            setTextColor(0xFFFFFFFF.toInt())
+            textSize = 21f
             typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
+            gravity = Gravity.CENTER_VERTICAL
         })
-        box.addView(View(this).apply { setBackgroundColor(cAccent) }, LinearLayout.LayoutParams(dp(120), dp(4)).apply {
-            topMargin = dp(14)
-        })
-        box.addView(TextView(this).apply {
-            text = "Aguarde alguns segundos"
-            setTextColor(cMuted)
-            textSize = 13f
-            gravity = Gravity.CENTER
-            setPadding(0, dp(12), 0, 0)
-        })
-        view.addView(box, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.CENTER
-        ))
+        view.addView(banner, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        ).apply { topMargin = dp(22); leftMargin = dp(16); rightMargin = dp(16) })
+        spinner.animate().rotationBy(360f).setDuration(900).setInterpolator(android.view.animation.LinearInterpolator())
+            .withEndAction(object : Runnable {
+                override fun run() {
+                    if (cover === view) spinner.animate().rotationBy(360f).setDuration(900)
+                        .setInterpolator(android.view.animation.LinearInterpolator()).withEndAction(this).start()
+                }
+            }).start()
         // Não pode tomar o foco: a parada forçada precisa ler a tela do Android que está por baixo.
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
