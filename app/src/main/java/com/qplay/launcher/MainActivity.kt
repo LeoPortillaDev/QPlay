@@ -497,7 +497,7 @@ class MainActivity : ComponentActivity() {
         var apps by remember { mutableStateOf<List<InstalledApp>>(emptyList()) }
         var peanuts by remember { mutableStateOf<String?>(null) }
         var screen by remember { mutableStateOf(Screen.Home) }
-        var showStartupIntro by remember { mutableStateOf(!prefs.getBoolean("startup_intro_seen", false) && !startupIntroShownInProcess) }
+        var showStartupIntro by remember { mutableStateOf(!startupIntroShownInProcess) }
         var showGameLoading by remember { mutableStateOf(false) }
         var pendingGameLaunch by remember { mutableStateOf<(() -> Unit)?>(null) }
         var scanning by remember { mutableStateOf(false) }
@@ -697,7 +697,6 @@ class MainActivity : ComponentActivity() {
                 // Marca no processo antes da animação: recriar a Activity ao voltar do jogo
                 // não pode disparar a introdução novamente.
                 startupIntroShownInProcess = true
-                prefs.edit().putBoolean("startup_intro_seen", true).apply()
                 playUiTone(ToneGenerator.TONE_PROP_ACK)
                 delay(180)
                 playUiTone(ToneGenerator.TONE_PROP_BEEP2)
