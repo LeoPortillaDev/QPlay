@@ -61,6 +61,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
         }
     private var overlay: View? = null
     private var cover: View? = null
+    private var coverSpinRunnable: Runnable? = null
     private var coverShownAt = 0L
     private var lastHomeAt = 0L
     private var lastHomeDownAt = 0L
@@ -1477,51 +1478,124 @@ class GameMenuAccessibilityService : AccessibilityService() {
 
     /** Tela de aviso do QPlay por cima das telas do Android enquanto o jogo é encerrado, para não aparecerem. */
     private fun showCover(message: String, touchable: Boolean = true) {
+        // Quando o menu já está aberto, ele próprio vira a tela animada de encerramento.
         if (isClosingSoftware && overlay != null) return
         if (cover != null) return
         coverWm = pickOverlayDisplay()
         coverShownAt = System.currentTimeMillis()
         loadPalette()
-        // Tela de espera escura, no mesmo padrão visual do menu Switch; nunca exibe o painel branco do Android.
-        val view = FrameLayout(this).apply {
-            setBackgroundColor(0xFF171B22.toInt())
+
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(0xFF242424.toInt())
             isClickable = touchable
         }
-        val box = LinearLayout(this).apply {
+
+        // Barra superior no mesmo padrão da tela aprovada: texto à esquerda e spinner à direita.
+        val topBar = FrameLayout(this).apply {
+            setBackgroundColor(0xFF242424.toInt())
+        }
+        val header = TextView(this).apply {
+            text = "Fechando o software..."
+            setTextColor(0xFFFFFFFF.toInt())
+            textSize = 26f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(36), 0, dp(12), 0)
+        }
+        topBar.addView(header, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            Gravity.START
+        ))
+
+        val spinnerHolder = FrameLayout(this)
+        val dotCount = 10
+        val radius = dp(17).toFloat()
+        val dotSize = dp(8)
+        for (i in 0 until dotCount) {
+            val angle = Math.toRadians(i * 36.0)
+            val dot = View(this).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(0xFFFFFFFF.toInt())
+                }
+                alpha = (1f - i * 0.075f).coerceAtLeast(0.18f)
+                translationX = (Math.cos(angle) * radius).toFloat()
+                translationY = (Math.sin(angle) * radius).toFloat()
+            }
+            spinnerHolder.addView(dot, FrameLayout.LayoutParams(dotSize, dotSize, Gravity.CENTER))
+        }
+        topBar.addView(spinnerHolder, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.END or Gravity.CENTER_VERTICAL).apply {
+            rightMargin = dp(34)
+        })
+        root.addView(topBar, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, dp(108), Gravity.TOP
+        ))
+        root.addView(View(this).apply { setBackgroundColor(0xFF303030.toInt()) },
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(1), Gravity.TOP).apply {
+                topMargin = dp(108)
+            })
+
+        // Modal central preserva a confirmação que aparece na referência.
+        val modal = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(28), dp(24), dp(28), dp(24))
             background = GradientDrawable().apply {
                 setColor(0xFF2D2D2D.toInt())
                 cornerRadius = dp(18).toFloat()
             }
-            elevation = dp(18).toFloat()
+            elevation = dp(20).toFloat()
+            isClickable = true
         }
-        box.addView(TextView(this).apply {
-            text = message
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(28), dp(34), dp(28), dp(34))
+        }
+        body.addView(TextView(this).apply {
+            text = "Fechar este software?"
             setTextColor(0xFFFFFFFF.toInt())
-            textSize = 21f
+            textSize = 24f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
         })
-        val progressLine = View(this).apply { setBackgroundColor(cAccent) }
-        box.addView(progressLine, LinearLayout.LayoutParams(dp(112), dp(4)).apply {
-            topMargin = dp(14)
-        })
-        box.addView(TextView(this).apply {
-            text = "Aguarde alguns segundos"
+        body.addView(TextView(this).apply {
+            text = "Os dados não salvos serão perdidos."
             setTextColor(0xFFB8B8B8.toInt())
-            textSize = 13f
-            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            textSize = 18f
             gravity = Gravity.CENTER
-            setPadding(0, dp(10), 0, 0)
+            setPadding(0, dp(12), 0, 0)
         })
-        view.addView(box, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT,
+        modal.addView(body, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+        modal.addView(View(this).apply { setBackgroundColor(0xFF454545.toInt()) },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)))
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        listOf("Voltar ao menu", "Fechar").forEachIndexed { index, label ->
+            val button = FrameLayout(this).apply {
+                background = GradientDrawable().apply {
+                    setColor(0xFF2D2D2D.toInt())
+                    if (index == 1) setStroke(dp(3), 0xFF00DCC5.toInt())
+                }
+                addView(TextView(this@GameMenuAccessibilityService).apply {
+                    text = label
+                    setTextColor(if (index == 1) 0xFF00E8C4.toInt() else 0xFFFFFFFF.toInt())
+                    textSize = 20f
+                    typeface = Typeface.DEFAULT_BOLD
+                    gravity = Gravity.CENTER
+                }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            }
+            actions.addView(button, LinearLayout.LayoutParams(0, dp(76), 1f))
+        }
+        modal.addView(actions)
+        root.addView(modal, FrameLayout.LayoutParams(
+            (dispMetrics.widthPixels * 0.82f).toInt().coerceAtLeast(dp(300)),
+            dp(350),
             Gravity.CENTER
         ))
-        // Não pode tomar o foco: a parada forçada precisa ler a tela do Android que está por baixo.
+
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -1538,15 +1612,29 @@ class GameMenuAccessibilityService : AccessibilityService() {
             params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
         runCatching {
-            coverWm?.addView(view, params)
-            cover = view
+            coverWm?.addView(root, params)
+            cover = root
         }
-        // Segurança: a tela de aviso nunca fica presa.
-        // A tela de encerramento é removida pelo fluxo de conclusão; não usar timeout curto aqui.
-        handler.postDelayed({ hideCover() }, 15000L)
+
+        var angle = 0f
+        val spinner = object : Runnable {
+            override fun run() {
+                if (cover !== root) return
+                angle = (angle + 14f) % 360f
+                spinnerHolder.rotation = angle
+                handler.postDelayed(this, 24L)
+            }
+        }
+        coverSpinRunnable = spinner
+        handler.post(spinner)
+
+        // Segurança: a tela nunca fica presa; o fluxo normal também a remove ao concluir.
+        handler.postDelayed({ hideCover() }, 30000L)
     }
 
     private fun hideCover() {
+        coverSpinRunnable?.let { handler.removeCallbacks(it) }
+        coverSpinRunnable = null
         if (isClosingSoftware && overlay != null) {
             hideMenu()
             return
