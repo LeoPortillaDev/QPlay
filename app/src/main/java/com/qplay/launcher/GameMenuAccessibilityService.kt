@@ -298,7 +298,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
             nativeRecentsMode = false
             return false
         }
-        val active = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull()
+        val active = focusedPackage()
         val left = active != null &&
             (active == packageName || isSupportedEmulator(active) ||
                 (!isSystemPackage(active) && !active.contains("launcher", ignoreCase = true)))
@@ -424,12 +424,33 @@ class GameMenuAccessibilityService : AccessibilityService() {
     }
 
     /** Confirma a Home do QPlay sem apagar o último emulador conhecido em segundo plano. */
+    /**
+     * Pacote da janela de aplicativo que tem o foco, em qualquer tela. No DeX o jogo fica no segundo
+     * monitor e rootInActiveWindow só enxerga a tela do celular, por isso procuramos em todas as telas.
+     */
+    private fun focusedPackage(): String? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                val all = windowsOnAllDisplays
+                for (i in 0 until all.size()) {
+                    for (w in all.valueAt(i)) {
+                        if (w.isFocused && w.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) {
+                            val p = w.root?.packageName?.toString()
+                            if (p != null) return p
+                        }
+                    }
+                }
+            }
+        }
+        return runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull()
+    }
+
     private fun isQPlayHome(): Boolean =
-        runCatching { rootInActiveWindow?.packageName?.toString() == packageName }.getOrDefault(false)
+        runCatching { focusedPackage() == packageName }.getOrDefault(false)
 
     /** Janela realmente ativa agora (precisa da permissão de ler a tela; sem ela, vale o último estado conhecido). */
     private fun refreshForeground() {
-        val active = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull() ?: return
+        val active = focusedPackage() ?: return
         when {
             isSupportedEmulator(active) -> foregroundPackage = active
             active == packageName -> Unit
