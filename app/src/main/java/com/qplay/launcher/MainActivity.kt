@@ -398,10 +398,12 @@ class MainActivity : ComponentActivity() {
         }
         val handlers = installedNupHandlers()
         val prefs = getSharedPreferences("qplay_library", MODE_PRIVATE)
+        val perGameId = if (key.isNotBlank()) prefs.getString("edit_nup_app_$key", "").orEmpty() else ""
         val preferredId = prefs.getString("default_nup_app", "").orEmpty()
+        val selectedId = perGameId.ifBlank { preferredId }
         val peanuts = peanutsPackage()
-        // Mantém o Peanuts como fallback conhecido, mas permite escolher qualquer outro app compatível.
-        val handler = handlers.firstOrNull { it.id == preferredId && preferredId.isNotBlank() }
+        // Preferência específica do jogo > favorito global > Peanuts.
+        val handler = handlers.firstOrNull { it.id == selectedId && selectedId.isNotBlank() }
             ?: handlers.firstOrNull { it.pkg == peanuts }
             ?: handlers.firstOrNull()
         if (handler == null) {
@@ -452,8 +454,16 @@ class MainActivity : ComponentActivity() {
         val otherApps = fileHandlers
             .mapNotNull { resolve ->
                 val activity = resolve.activityInfo ?: return@mapNotNull null
+                val filter = resolve.filter ?: return@mapNotNull null
                 val pkg = activity.packageName
-                if (pkg == packageName || pkg == peanuts || pkg in knownPackages || !activity.exported) {
+                val declaredTypes = buildList {
+                    val iterator = filter.typesIterator()
+                    while (iterator.hasNext()) add(iterator.next())
+                }
+                // Exigir MIME exato e esquema content://. Filtros genéricos */* não qualificam.
+                val exactNspOrXci = declaredTypes.any { it == "application/x-nx-nsp" || it == "application/x-nx-xci" }
+                if (!exactNspOrXci || !filter.hasDataScheme("content") ||
+                    pkg == packageName || pkg == peanuts || pkg in knownPackages || !activity.exported) {
                     return@mapNotNull null
                 }
                 val label = runCatching {
@@ -702,6 +712,7 @@ class MainActivity : ComponentActivity() {
         var draftTitle by remember { mutableStateOf("") }
         var draftGroup by remember { mutableStateOf("") }
         var draftEmulator by remember { mutableStateOf("") }
+        var draftNupApp by remember { mutableStateOf("") }
         var defaultEmulator by remember { mutableStateOf(prefs.getString("default_emulator", "") ?: "") }
         var defaultNupApp by remember { mutableStateOf(prefs.getString("default_nup_app", "") ?: "") }
         val emulatorOptions = remember(refreshToken) {
@@ -883,6 +894,7 @@ class MainActivity : ComponentActivity() {
             draftTitle = titleMap[e.key] ?: e.name
             draftGroup = groupMap[e.key].orEmpty()
             draftEmulator = prefs.getString("edit_emu_" + e.key, "").orEmpty()
+            draftNupApp = prefs.getString("edit_nup_app_" + e.key, "").orEmpty()
             draftFavorite = e.key in favoriteKeys
             screen = Screen.Edit
         }
@@ -1107,6 +1119,10 @@ class MainActivity : ComponentActivity() {
                             draftGroup = draftGroup, onDraftGroup = { draftGroup = it },
                             emulatorOptions = emulatorOptions,
                             draftEmulator = draftEmulator, onDraftEmulator = { draftEmulator = it },
+                            isNupGame = e.nup != null && e.nup.fileName.substringAfterLast('.', "").equals("nup", true),
+                            nupOptions = nupOptions,
+                            draftNupApp = draftNupApp,
+                            onDraftNupApp = { draftNupApp = it },
                             favorite = draftFavorite, onFavorite = { draftFavorite = it },
                             cover = editCover,
                             onSearchCover = {
@@ -1131,6 +1147,7 @@ class MainActivity : ComponentActivity() {
                                     .putString("edit_name_" + e.key, newTitle)
                                     .putString("group_" + e.key, group)
                                     .putString("edit_emu_" + e.key, draftEmulator)
+                                    .putString("edit_nup_app_" + e.key, draftNupApp)
                                     .putStringSet("favorites", favoriteKeys)
                                     .apply()
                                 screen = Screen.Home
