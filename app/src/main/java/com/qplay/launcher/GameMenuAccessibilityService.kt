@@ -1168,6 +1168,24 @@ class GameMenuAccessibilityService : AccessibilityService() {
         handler.postDelayed(tick, 500)
     }
 
+    /** Traz o QPlay para a frente (no DeX, no monitor externo), por cima das janelas de Informações do app. */
+    private fun bringQPlayToFront(displayId: Int?) {
+        runCatching {
+            (getSystemService(ACTIVITY_SERVICE) as ActivityManager).appTasks.firstOrNull()?.moveToFront()
+        }
+        val back = Intent(this, MainActivity::class.java).apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            )
+        }
+        if (displayId != null) {
+            val options = android.app.ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle()
+            if (runCatching { startActivity(back, options) }.isSuccess) return
+        }
+        runCatching { startActivity(back) }
+    }
+
     /**
      * Modo DeX: para cada app, abre as Informações do app no monitor externo, toca em "Forçar parada" e confirma,
      * lendo as janelas daquele monitor. O caminho do celular (Recents) não é tocado.
@@ -1182,11 +1200,9 @@ class GameMenuAccessibilityService : AccessibilityService() {
         }.getOrDefault(emptyList())
 
         fun finishAll() {
-            val back = Intent(this, MainActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            }
-            val options = android.app.ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle()
-            runCatching { startActivity(back, options) }.onFailure { runCatching { startActivity(back) } }
+            bringQPlayToFront(displayId)
+            // As janelas de Informações do app ficam abertas no DeX; traz o QPlay de novo caso ainda esteja atrás.
+            handler.postDelayed({ bringQPlayToFront(displayId) }, 700)
             val remaining = (4000L - (System.currentTimeMillis() - coverShownAt)).coerceAtLeast(0L)
             handler.postDelayed({ hideCover() }, remaining + 900)
         }
@@ -1251,10 +1267,16 @@ class GameMenuAccessibilityService : AccessibilityService() {
         }
         performGlobalAction(GLOBAL_ACTION_BACK)
         handler.postDelayed({
-            val intent = Intent(this, MainActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            // No celular, igual a antes; no DeX, também traz o QPlay para a frente no monitor externo.
+            val dexId = dexDisplayId()
+            if (dexId != null) {
+                bringQPlayToFront(dexId)
+            } else {
+                val intent = Intent(this, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                }
+                runCatching { startActivity(intent) }
             }
-            runCatching { startActivity(intent) }
             // Com o QPlay de volta à frente, o Android permite que ele abra o próximo jogo.
             // O aviso fica pelo menos 4 s na tela; o próximo jogo só abre depois disso.
             val remaining = (4000L - (System.currentTimeMillis() - coverShownAt)).coerceAtLeast(0L)
