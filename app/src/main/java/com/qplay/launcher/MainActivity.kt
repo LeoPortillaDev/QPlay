@@ -2,6 +2,8 @@ package com.qplay.launcher
 
 import android.content.ComponentName
 import android.content.Intent
+import android.app.PendingIntent
+import android.content.pm.PackageInstaller
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -15,6 +17,7 @@ import android.media.ToneGenerator
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.SoundEffectConstants
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -119,6 +122,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import org.json.JSONObject
 
 private data class NupGame(val name: String, val uri: Uri, val fileName: String)
 private data class NupHandler(
@@ -305,6 +311,86 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private suspend fun downloadLatestRelease(): Pair<String, File>? = withContext(Dispatchers.IO) {
+        val api = URL("https://api.github.com/repos/LeoPortillaDev/QPlay/releases/latest")
+        val connection = (api.openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15000
+            readTimeout = 30000
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+            setRequestProperty("User-Agent", "QPlay-Android-Updater")
+        }
+        try {
+            if (connection.responseCode !in 200..299) {
+                throw IllegalStateException("Não foi possível consultar as versões no GitHub (${connection.responseCode}).")
+            }
+            val release = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+            val version = release.optString("tag_name").removePrefix("v")
+            if (version.isBlank()) throw IllegalStateException("A versão publicada não tem uma etiqueta válida.")
+            val current = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+            fun parts(value: String) = value.split(".", "-", "+").map { it.toIntOrNull() ?: 0 }
+            val latestParts = parts(version)
+            val currentParts = parts(current)
+            val max = maxOf(latestParts.size, currentParts.size)
+            var newer = false
+            for (i in 0 until max) {
+                val a = latestParts.getOrElse(i) { 0 }
+                val b = currentParts.getOrElse(i) { 0 }
+                if (a != b) { newer = a > b; break }
+            }
+            if (!newer) return@withContext null
+
+            val assets = release.optJSONArray("assets") ?: throw IllegalStateException("A versão publicada não contém arquivos.")
+            var apkUrl = ""
+            for (i in 0 until assets.length()) {
+                val asset = assets.optJSONObject(i) ?: continue
+                val name = asset.optString("name")
+                if (name.endsWith(".apk", true)) {
+                    apkUrl = asset.optString("browser_download_url")
+                    if (apkUrl.isNotBlank()) break
+                }
+            }
+            if (apkUrl.isBlank()) throw IllegalStateException("Não encontrei o APK nesta versão do GitHub.")
+            val file = File(cacheDir, "qplay-update.apk")
+            val download = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15000
+                readTimeout = 60000
+                setRequestProperty("User-Agent", "QPlay-Android-Updater")
+            }
+            try {
+                if (download.responseCode !in 200..299) throw IllegalStateException("Falha ao baixar o APK (${download.responseCode}).")
+                download.inputStream.use { input -> file.outputStream().use { output -> input.copyTo(output) } }
+            } finally { download.disconnect() }
+            version to file
+        } finally { connection.disconnect() }
+    }
+
+    private fun installDownloadedUpdate(apk: File) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            toast("Autorize o QPlay a instalar atualizações e toque em Verificar atualização novamente.", long = true)
+            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            return
+        }
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        val sessionId = packageManager.packageInstaller.createSession(params)
+        packageManager.packageInstaller.openSession(sessionId).use { session ->
+            apk.inputStream().use { input ->
+                session.openWrite("qplay-update.apk", 0, apk.length()).use { output ->
+                    input.copyTo(output)
+                    session.fsync(output)
+                }
+            }
+            val resultIntent = Intent(this, MainActivity::class.java).apply {
+                action = "com.qplay.launcher.UPDATE_RESULT"
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
+            val pending = PendingIntent.getActivity(this, 8172, resultIntent, flags)
+            session.commit(pending.intentSender)
+        }
+    }
+
     private fun launchNup(game: NupGame, key: String = "") {
         if (!game.fileName.substringAfterLast('.', "").equals("nup", true)) {
             launchSwitchPackage(game, key)
@@ -381,34 +467,15 @@ class MainActivity : ComponentActivity() {
         return known + otherApps
     }
 
-    /** Apps que declaram aceitar arquivos .NUP. O Peanuts permanece disponível pela integração já existente. */
+    /** O formato .NUP é integrado pelo Peanuts. Não listar visualizadores genéricos (PDF, navegador etc.). */
     private fun installedNupHandlers(): List<NupHandler> {
-        val peanuts = peanutsPackage()
-        val handlers = mutableListOf<NupHandler>()
-        val peanutsActivity = "dev.peanuts.launch.LaunchActivity"
-        if (peanuts != null && runCatching {
-                packageManager.getActivityInfo(ComponentName(peanuts, peanutsActivity), 0)
-            }.isSuccess
-        ) {
-            handlers.add(NupHandler("Peanuts", peanuts, peanutsActivity, null))
-        }
-
-        val sampleUri = Uri.parse("content://qplay.invalid/game.nup")
-        val probes = listOf<String?>(null, "application/octet-stream", "application/x-nup", "application/x-nx-nup", "application/zip", "*/*")
-        val discovered = probes.flatMap { mime ->
-            val intent = Intent(Intent.ACTION_VIEW).addCategory(Intent.CATEGORY_DEFAULT)
-            if (mime == null) intent.data = sampleUri else intent.setDataAndType(sampleUri, mime)
-            packageManager.queryIntentActivities(intent, PackageManager.MATCH_ALL).mapNotNull { resolve ->
-                val activity = resolve.activityInfo ?: return@mapNotNull null
-                val pkg = activity.packageName
-                if (pkg == packageName || pkg == peanuts || !activity.exported) return@mapNotNull null
-                val label = runCatching {
-                    packageManager.getApplicationLabel(activity.applicationInfo).toString()
-                }.getOrDefault(pkg)
-                NupHandler(label, pkg, activity.name, if (mime == "*/*") "application/octet-stream" else mime)
-            }
-        }
-        return (handlers + discovered).distinctBy { it.id }.sortedBy { it.label.lowercase() }
+        val peanuts = peanutsPackage() ?: return emptyList()
+        val activity = "dev.peanuts.launch.LaunchActivity"
+        val valid = runCatching {
+            val info = packageManager.getActivityInfo(ComponentName(peanuts, activity), 0)
+            info.exported
+        }.getOrDefault(false)
+        return if (valid) listOf(NupHandler("Peanuts", peanuts, activity, null)) else emptyList()
     }
 
     private fun launchSwitchPackage(game: NupGame, key: String = "") {
@@ -608,6 +675,7 @@ class MainActivity : ComponentActivity() {
         var uiSoundsEnabled by remember { mutableStateOf(prefs.getBoolean("ui_sounds_enabled", true)) }
         var uiSoundVolume by remember { mutableStateOf(prefs.getInt("ui_sound_volume", 35).toFloat()) }
         var avatarUri by remember { mutableStateOf(prefs.getString("profile_avatar_uri", null)?.let(Uri::parse)) }
+        var updateStatus by remember { mutableStateOf("Confira se há uma versão nova do QPlay.") }
 
         // Rascunho da página "Personalizar jogo"
         var editEntry by remember { mutableStateOf<Entry?>(null) }
@@ -935,6 +1003,24 @@ class MainActivity : ComponentActivity() {
                     },
                     peanutsStatus = if (peanuts != null) "Peanuts: conectado ($peanuts)" else "Peanuts: não detectado",
                     version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty(),
+                    updateStatus = updateStatus,
+                    onCheckUpdates = {
+                        scope.launch {
+                            updateStatus = "Verificando atualizações no GitHub..."
+                            try {
+                                val update = downloadLatestRelease()
+                                if (update == null) {
+                                    updateStatus = "Você já está usando a versão mais recente."
+                                } else {
+                                    updateStatus = "Versão ${update.first} encontrada. Preparando instalação..."
+                                    installDownloadedUpdate(update.second)
+                                    updateStatus = "APK baixado. Confirme a instalação na janela do Android."
+                                }
+                            } catch (e: Exception) {
+                                updateStatus = e.message ?: "Não foi possível verificar atualizações."
+                            }
+                        }
+                    },
                     uiSoundsEnabled = uiSoundsEnabled,
                     onUiSoundsEnabled = { enabled ->
                         uiSoundsEnabled = enabled
