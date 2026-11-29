@@ -660,7 +660,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
             text = "Fechar este software?"
             setTextColor(0xFFFFFFFF.toInt())
             textSize = 24f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.MEDIUM)
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.create("sans-serif-medium", Typeface.NORMAL))
             gravity = Gravity.CENTER
         })
         body.addView(TextView(this).apply {
@@ -716,7 +716,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
             val labelView = TextView(this).apply {
                 text = title
                 textSize = 20f
-                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.MEDIUM)
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.create("sans-serif-medium", Typeface.NORMAL))
                 gravity = Gravity.CENTER
                 setTextColor(0xFFFFFFFF.toInt())
             }
@@ -762,7 +762,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
             text = "Fechando o software..."
             setTextColor(0xFFFFFFFF.toInt())
             textSize = 22f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.MEDIUM)
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.create("sans-serif-medium", Typeface.NORMAL))
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
         val spinnerHolder = FrameLayout(this)
