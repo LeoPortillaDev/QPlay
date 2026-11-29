@@ -132,7 +132,30 @@ class GameMenuAccessibilityService : AccessibilityService() {
     private var coverWm: WindowManager? = null
 
     /** Id do segundo monitor (DeX) onde o jogo ou o QPlay estão, ou null no uso normal pelo celular. */
+    private var stickyDexId: Int? = null
+    private var stickyDexAt = 0L
+
     private fun dexDisplayId(): Int? {
+        val now = System.currentTimeMillis()
+        val found = dexDisplayIdNow()
+        if (found != null) {
+            stickyDexId = found
+            stickyDexAt = now
+            return found
+        }
+        // A leitura das janelas do monitor externo falha de vez em quando (janela sem conteúdo no instante).
+        // Enquanto o monitor existir, continuamos tratando como DeX; sem isso o fechamento caía no
+        // caminho do celular (Recents) e não fechava nada.
+        val st = stickyDexId ?: return null
+        val exists = runCatching {
+            (getSystemService(DISPLAY_SERVICE) as android.hardware.display.DisplayManager).getDisplay(st) != null
+        }.getOrDefault(false)
+        if (exists && now - stickyDexAt < 600_000L) return st
+        stickyDexId = null
+        return null
+    }
+
+    private fun dexDisplayIdNow(): Int? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         return runCatching {
             val all = windowsOnAllDisplays
@@ -1417,7 +1440,9 @@ class GameMenuAccessibilityService : AccessibilityService() {
             runCatching { packageManager.getPackageInfo(p, 0) }.isSuccess
         })
         fun displayRoots(): List<AccessibilityNodeInfo> = runCatching {
-            windowsOnAllDisplays.get(displayId).orEmpty().mapNotNull { it.root }
+            val all = windowsOnAllDisplays
+            val ids = (0 until all.size()).map { all.keyAt(it) }.sortedBy { if (it == displayId) 0 else 1 }
+            ids.flatMap { id -> all.get(id).orEmpty().mapNotNull { it.root } }
         }.getOrDefault(emptyList())
 
         fun finishAll() {
@@ -1441,6 +1466,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
             }
             var stage = 0
             var tries = 0
+            var disabledSince = 0L
             val tick = object : Runnable {
                 override fun run() {
                     tries++
@@ -1449,8 +1475,18 @@ class GameMenuAccessibilityService : AccessibilityService() {
                         if (stage == 0) {
                             val button = findClickable(root, FORCE_LABELS)
                             if (button != null) {
-                                if (!button.isEnabled) { finished = true }
-                                else if (button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) stage = 1
+                                if (!button.isEnabled) {
+                                    // A tela de Informações carrega o botão desativado por um instante; só vale "já parado"
+                                    // se ele continuar desativado por 1 s (antes isso encerrava cedo demais e o app ficava aberto).
+                                    if (disabledSince == 0L) disabledSince = System.currentTimeMillis()
+                                    if (System.currentTimeMillis() - disabledSince >= 1000L) {
+                                        ServiceDiag.forceStop = "DeX: já estava parado ($pkg)"
+                                        finished = true
+                                    }
+                                } else {
+                                    disabledSince = 0L
+                                    if (button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) stage = 1
+                                }
                                 break
                             }
                         } else {
@@ -1462,7 +1498,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
                             }
                         }
                     }
-                    if (!finished && tries > 24) {
+                    if (!finished && tries > 40) {
                         ServiceDiag.forceStop = "DeX: " + (if (stage == 0) "não achei Forçar parada" else "não achei a confirmação") + " ($pkg)"
                         runCatching { (getSystemService(ACTIVITY_SERVICE) as ActivityManager).killBackgroundProcesses(pkg) }
                         finished = true
@@ -1473,10 +1509,10 @@ class GameMenuAccessibilityService : AccessibilityService() {
                             performGlobalAction(GLOBAL_ACTION_BACK)
                         }
                         handler.postDelayed({ next() }, 250)
-                    } else handler.postDelayed(this, 120)
+                    } else handler.postDelayed(this, 150)
                 }
             }
-            handler.postDelayed(tick, 350)
+            handler.postDelayed(tick, 500)
         }
         next()
     }
