@@ -436,6 +436,8 @@ class MainActivity : ComponentActivity() {
         val known = installedSwitchEmulators()
         val knownPackages = known.map { it.pkg }.toSet()
         val peanuts = peanutsPackage()
+        // IDs usados por aplicativos comuns em versões antigas como aliases falsos de emuladores.
+        val blockedAliases = setOf("com.antutu.ABenchMark", "com.antutu.benchmark.full", "com.miHoYo.Yuanshen", "com.andromeda.androbench2")
         val fileHandlers = listOf(
             "application/x-nx-nsp" to "content://qplay.invalid/game.nsp",
             "application/x-nx-xci" to "content://qplay.invalid/game.xci",
@@ -459,7 +461,7 @@ class MainActivity : ComponentActivity() {
             // correto sem restringir o esquema, e por isso estavam sumindo da lista.
             val gameCategory = activity.applicationInfo.category == android.content.pm.ApplicationInfo.CATEGORY_GAME
             if ((!exactType && !gameCategory) || pkg == packageName || pkg == peanuts ||
-                pkg in knownPackages || !activity.exported) return@mapNotNull null
+                pkg in knownPackages || pkg in blockedAliases || !activity.exported) return@mapNotNull null
             val label = runCatching {
                 packageManager.getApplicationLabel(activity.applicationInfo).toString()
             }.getOrDefault(pkg)
@@ -472,7 +474,7 @@ class MainActivity : ComponentActivity() {
     /**
      * Para .NUP, manter o Peanuts e também oferecer outros jogos/apps instalados que
      * declarem receber arquivos genéricos. O filtro por categoria de jogo evita leitores
-     * de PDF, bancos e aplicativos comuns que aceitam */* mas não são executores de jogos.
+     * de PDF, bancos e aplicativos comuns que aceitam qualquer tipo de arquivo mas não são executores de jogos.
      */
     private fun installedNupHandlers(): List<NupHandler> {
         val result = linkedMapOf<String, NupHandler>()
@@ -496,7 +498,7 @@ class MainActivity : ComponentActivity() {
             val activity = resolve.activityInfo ?: return@forEach
             val app = activity.applicationInfo
             val pkg = activity.packageName
-            if (pkg == packageName || pkg == peanuts || !activity.exported ||
+            if (pkg == packageName || pkg == peanuts || pkg in blockedAliases || !activity.exported ||
                 app.category != android.content.pm.ApplicationInfo.CATEGORY_GAME) return@forEach
             val label = runCatching { packageManager.getApplicationLabel(app).toString() }.getOrDefault(pkg)
             result["$pkg/${activity.name}"] = NupHandler(label, pkg, activity.name, "application/octet-stream")
