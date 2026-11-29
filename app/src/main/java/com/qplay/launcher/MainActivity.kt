@@ -711,20 +711,25 @@ class MainActivity : ComponentActivity() {
         }
 
         LaunchedEffect(Unit) {
-            delay(600)
             playUiTone(ToneGenerator.TONE_PROP_ACK)
-            delay(60)
+            delay(180)
             playUiTone(ToneGenerator.TONE_PROP_BEEP2)
-            delay(440)
+            // A introdução completa permanece visível durante toda a animação.
+            delay(1_850)
             showStartupIntro = false
         }
         LaunchedEffect(showGameLoading) {
             if (showGameLoading) {
-                delay(10_000L)
+                // A mesma introdução da abertura do QPlay; ao terminar, inicia o jogo
+                // sem retornar à Home e sem a antiga espera fixa de 10 segundos.
+                delay(2_200L)
                 val launch = pendingGameLaunch
-                showGameLoading = false
-                pendingGameLaunch = null
                 launch?.invoke()
+                pendingGameLaunch = null
+                // Dá tempo para o Android concluir a troca de Activity (incluindo
+                // a preparação do emulador) antes de retirar a tela de transição.
+                delay(900L)
+                showGameLoading = false
             }
         }
         fun openGameWithLoading(entry: Entry) {
@@ -959,21 +964,35 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun StartupIntroScreen() {
-        val rightProgress by animateFloatAsState(1f, animationSpec = tween(450, delayMillis = 300), label = "introJoyCon")
-        val textAlpha by animateFloatAsState(1f, animationSpec = tween(400, delayMillis = 650), label = "introText")
+        // A animação começa sempre do zero, tanto na abertura do app quanto ao iniciar um jogo.
+        val progress = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            progress.animateTo(1f, animationSpec = tween(1_550, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        }
+        val p = progress.value
+        val logoAlpha = ((p - 0.48f) / 0.42f).coerceIn(0f, 1f)
         Box(Modifier.fillMaxSize().background(Color(0xFFE60012)), contentAlignment = Alignment.Center) {
             androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.width(56.dp).height(130.dp).border(10.dp, Color.White, RoundedCornerShape(topStart = 34.dp, bottomStart = 34.dp, topEnd = 0.dp, bottomEnd = 0.dp))) {
-                        Box(Modifier.align(Alignment.TopCenter).padding(top = 23.dp).size(22.dp).background(Color.White, androidx.compose.foundation.shape.CircleShape))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.width(58.dp).height(136.dp).graphicsLayer {
+                        translationX = (-150.dp.toPx() * (1f - p))
+                        alpha = (0.25f + 0.75f * p)
+                    }.border(10.dp, Color.White, RoundedCornerShape(topStart = 36.dp, bottomStart = 36.dp, topEnd = 0.dp, bottomEnd = 0.dp))) {
+                        Box(Modifier.align(Alignment.TopCenter).padding(top = 24.dp).size(23.dp).background(Color.White, androidx.compose.foundation.shape.CircleShape))
+                        Box(Modifier.align(Alignment.Center).size(12.dp).background(Color.White, androidx.compose.foundation.shape.CircleShape))
                     }
-                    Box(Modifier.width(56.dp).height(130.dp).graphicsLayer {
-                        translationY = (-85f * (1f - rightProgress)).dp.toPx(); alpha = rightProgress
-                    }.background(Color.White, RoundedCornerShape(topStart = 0.dp, bottomStart = 0.dp, topEnd = 34.dp, bottomEnd = 34.dp))) {
-                        Box(Modifier.align(Alignment.Center).size(22.dp).background(Color(0xFFE60012), androidx.compose.foundation.shape.CircleShape))
+                    Box(Modifier.width(58.dp).height(136.dp).graphicsLayer {
+                        translationX = (150.dp.toPx() * (1f - p))
+                        alpha = (0.25f + 0.75f * p)
+                    }.background(Color.White, RoundedCornerShape(topStart = 0.dp, bottomStart = 0.dp, topEnd = 36.dp, bottomEnd = 36.dp))) {
+                        Box(Modifier.align(Alignment.Center).size(23.dp).background(Color(0xFFE60012), androidx.compose.foundation.shape.CircleShape))
+                        Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 22.dp).size(10.dp).background(Color(0xFFE60012), androidx.compose.foundation.shape.CircleShape))
                     }
                 }
-                androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 24.dp).graphicsLayer { alpha = textAlpha }) {
+                androidx.compose.foundation.layout.Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(top = 25.dp).graphicsLayer { alpha = logoAlpha }
+                ) {
                     Text("NINTENDO", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 5.sp)
                     Text("SWITCH", color = Color.White, fontSize = 46.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp, lineHeight = 46.sp)
                 }
