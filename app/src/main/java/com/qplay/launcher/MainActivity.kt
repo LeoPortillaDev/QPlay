@@ -481,13 +481,20 @@ class MainActivity : ComponentActivity() {
      */
     private fun installedNupHandlers(): List<NupHandler> {
         val result = linkedMapOf<String, NupHandler>()
-        val peanuts = peanutsPackage()
-        if (peanuts != null) {
-            val activity = "dev.peanuts.launch.LaunchActivity"
+
+        // Peanuts e Banana Native são aplicativos separados. Cada build expõe seu próprio
+        // alias <applicationId>.Launch para frontends, inclusive quando os dois estão instalados.
+        val nupFrontendPackages = listOf(
+            "dev.bananative.android" to "Banana Native",
+            "dev.nxnative.android" to "Peanuts",
+            "dev.nxnative.android.play" to "Peanuts Play"
+        )
+        nupFrontendPackages.forEach { (pkg, label) ->
+            val activity = "$pkg.Launch"
             val valid = runCatching {
-                packageManager.getActivityInfo(ComponentName(peanuts, activity), 0).exported
+                packageManager.getActivityInfo(ComponentName(pkg, activity), 0).exported
             }.getOrDefault(false)
-            if (valid) result["$peanuts/$activity"] = NupHandler("Peanuts", peanuts, activity, null)
+            if (valid) result["$pkg/$activity"] = NupHandler(label, pkg, activity, null)
         }
 
         // Também exclui qualquer emulador que tenha sido detectado dinamicamente para NSP/XCI.
