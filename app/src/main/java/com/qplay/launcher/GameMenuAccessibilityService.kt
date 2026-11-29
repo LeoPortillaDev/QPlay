@@ -285,6 +285,13 @@ class GameMenuAccessibilityService : AccessibilityService() {
             refreshForeground()
         }
         val qplayHome = isQPlayHome()
+        // O botão B/Voltar não deve encerrar o QPlay quando a biblioteca está aberta.
+        // Com o menu de sistema aberto, o B continua podendo cancelar esse menu.
+        if (qplayHome && overlay == null &&
+            (key == KeyEvent.KEYCODE_BUTTON_B || key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_ESCAPE)
+        ) {
+            return true
+        }
         if (isHome && (isSupportedEmulator(foregroundPackage) || qplayHome)) {
             // HOME abre o menu; com o menu aberto, HOME de novo fecha.
             // Alguns controles mandam mais de um código por aperto: ignora repetições em menos de meio segundo.
@@ -1163,20 +1170,17 @@ class GameMenuAccessibilityService : AccessibilityService() {
     }
 
     private fun endGame() {
-        // Mantém o overlay atual: ele já contém o fundo escuro e o spinner do fechamento.
-        // O fluxo de encerramento abaixo continua sendo o original, inclusive no DeX.
+        // Fecha somente o pacote do jogo atual. Não usar "Fechar tudo" no fluxo do jogo.
         val dex = dexDisplayId()
         val gamePkg = foregroundPackage ?: prefs.getString("last_emulator_pkg", null)
-        if (dex != null && gamePkg != null && canForceStop()) {
-            foregroundPackage = null
-            prefs.edit().remove("dirty_pkg").apply()
-            dexCloseApps(listOf(gamePkg), "Encerrando o jogo…", dex)
-            return
-        }
         foregroundPackage = null
         prefs.edit().remove("dirty_pkg").apply()
+        if (dex != null && gamePkg != null && canForceStop()) {
+            dexCloseApps(listOf(gamePkg), "Fechando o software...", dex)
+            return
+        }
         if (canSwipe()) {
-            closeAllExceptFrontend("Encerrando o jogo…")
+            closeGameViaRecents(gamePkg)
             return
         }
         endGameLegacy()
