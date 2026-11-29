@@ -712,8 +712,7 @@ class MainActivity : ComponentActivity() {
                 val launch = pendingGameLaunch
                 launch?.invoke()
                 pendingGameLaunch = null
-                // Dá tempo para o Android concluir a troca de Activity (incluindo
-                // a preparação do emulador) antes de retirar a tela de transição.
+                // Dá tempo para o Android concluir a troca de Activity antes de retirar a transição.
                 delay(900L)
                 showGameLoading = false
             }
@@ -942,11 +941,11 @@ class MainActivity : ComponentActivity() {
         }
             androidx.compose.animation.AnimatedVisibility(
                 visible = showGameLoading || showStartupIntro,
-                enter = androidx.compose.animation.fadeIn(animationSpec = tween(450)),
-                exit = androidx.compose.animation.fadeOut(animationSpec = tween(550))
+                enter = androidx.compose.animation.fadeIn(animationSpec = tween(500)),
+                exit = androidx.compose.animation.fadeOut(animationSpec = tween(600))
             ) {
-                // A mesma animação Nintendo é usada na abertura e na entrada do jogo.
-                StartupIntroScreen()
+                // Inicialização: animação vermelha completa. Entrada no jogo: tela preta animada.
+                if (showGameLoading) GameLoadingScreen() else StartupIntroScreen()
             }
         }
         }
@@ -991,21 +990,60 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun GameLoadingScreen() {
-        val transition = rememberInfiniteTransition(label = "gameLoading")
-        val bob by transition.animateFloat(0f, -9f, infiniteRepeatable(tween(675), repeatMode = RepeatMode.Reverse), label = "joyConPulse")
-        Box(Modifier.fillMaxSize().background(Color(0xFF0D0D0D))) {
-            Row(Modifier.align(Alignment.BottomEnd).padding(end = 84.dp, bottom = 72.dp), horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.width(23.dp).height(54.dp).border(4.dp, Color.White, RoundedCornerShape(topStart = 13.dp, bottomStart = 13.dp, topEnd = 0.dp, bottomEnd = 0.dp))) {
-                        Box(Modifier.align(Alignment.TopCenter).padding(top = 10.dp).size(8.dp).background(Color.White, androidx.compose.foundation.shape.CircleShape))
+        val transition = rememberInfiniteTransition(label = "switchLogoSpin")
+        val rotation by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(2_400, easing = androidx.compose.animation.core.LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "switchLogoRotation"
+        )
+        val glow by transition.animateFloat(
+            initialValue = 0.72f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(900), repeatMode = RepeatMode.Reverse),
+            label = "switchLogoGlow"
+        )
+
+        Box(
+            Modifier.fillMaxSize().background(Color(0xFF050505)),
+            contentAlignment = Alignment.Center
+        ) {
+            androidx.compose.foundation.layout.Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Row(
+                    modifier = Modifier.graphicsLayer {
+                        rotationZ = rotation
+                        alpha = glow
+                    },
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier.width(42.dp).height(94.dp)
+                            .border(7.dp, Color.White, RoundedCornerShape(topStart = 26.dp, bottomStart = 26.dp, topEnd = 0.dp, bottomEnd = 0.dp))
+                    ) {
+                        Box(Modifier.align(Alignment.TopCenter).padding(top = 16.dp).size(15.dp).background(Color.White, androidx.compose.foundation.shape.CircleShape))
+                        Box(Modifier.align(Alignment.Center).size(8.dp).background(Color.White, androidx.compose.foundation.shape.CircleShape))
                     }
-                    Box(Modifier.width(23.dp).height(54.dp).graphicsLayer { translationY = bob.dp.toPx() }.background(Color.White, RoundedCornerShape(topStart = 0.dp, bottomStart = 0.dp, topEnd = 13.dp, bottomEnd = 13.dp))) {
-                        Box(Modifier.align(Alignment.Center).size(8.dp).background(Color(0xFF0D0D0D), androidx.compose.foundation.shape.CircleShape))
+                    Box(
+                        Modifier.width(42.dp).height(94.dp)
+                            .background(Color.White, RoundedCornerShape(topStart = 0.dp, bottomStart = 0.dp, topEnd = 26.dp, bottomEnd = 26.dp))
+                    ) {
+                        Box(Modifier.align(Alignment.Center).size(15.dp).background(Color(0xFF050505), androidx.compose.foundation.shape.CircleShape))
+                        Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 15.dp).size(7.dp).background(Color(0xFF050505), androidx.compose.foundation.shape.CircleShape))
                     }
                 }
-                androidx.compose.foundation.layout.Column {
-                    Text("NINTENDO", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.5.sp)
-                    Text("SWITCH", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp, lineHeight = 23.sp)
+                androidx.compose.foundation.layout.Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(top = 28.dp)
+                ) {
+                    Text("NINTENDO", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 4.sp)
+                    Text("SWITCH", color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp, lineHeight = 40.sp)
                 }
             }
         }
