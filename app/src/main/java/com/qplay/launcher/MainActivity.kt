@@ -512,7 +512,7 @@ class MainActivity : ComponentActivity() {
             val app = activity.applicationInfo
             val pkg = activity.packageName
             // Eden, Citron, Yuzu e qualquer outro emulador NSP/XCI ficam fora da lista NUP.
-            if (pkg == packageName || pkg == peanuts || pkg in switchPackages ||
+            if (pkg == packageName || pkg in nupFrontendPackages.map { it.first } || pkg in switchPackages ||
                 pkg in blockedAliases || !activity.exported ||
                 app.category != android.content.pm.ApplicationInfo.CATEGORY_GAME) return@forEach
             val label = runCatching { packageManager.getApplicationLabel(app).toString() }.getOrDefault(pkg)
