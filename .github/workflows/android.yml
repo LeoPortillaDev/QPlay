@@ -2,7 +2,7 @@ name: Switch Android APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, test/game-menu-experiment]
   workflow_dispatch:
 
 # Evita acumular execuções: uma nova compilação da main cancela a anterior.
