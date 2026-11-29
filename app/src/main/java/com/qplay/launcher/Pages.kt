@@ -367,6 +367,10 @@ fun EditPage(
     emulatorOptions: List<EmulatorOption>,
     draftEmulator: String,
     onDraftEmulator: (String) -> Unit,
+    isNupGame: Boolean,
+    nupOptions: List<EmulatorOption>,
+    draftNupApp: String,
+    onDraftNupApp: (String) -> Unit,
     favorite: Boolean,
     onFavorite: (Boolean) -> Unit,
     cover: ImageBitmap?,
@@ -453,8 +457,13 @@ fun EditPage(
                             )
                         }
                         "Emulador" -> {
-                            Text("Escolha qual aplicativo deve abrir este jogo (.nsp/.xci). Automático segue o padrão das configurações; se não funcionar, selecione outro da lista.", color = SwitchColors.Muted, fontSize = (u.value * 0.026f).sp)
-                            EmulatorOptionGrid(emulatorOptions, draftEmulator, onDraftEmulator, u)
+                            if (isNupGame) {
+                                Text("Escolha o aplicativo para abrir este arquivo .NUP. Automático usa o favorito definido nas Configurações.", color = SwitchColors.Muted, fontSize = (u.value * 0.026f).sp)
+                                EmulatorOptionGrid(nupOptions, draftNupApp, onDraftNupApp, u)
+                            } else {
+                                Text("Escolha qual aplicativo deve abrir este jogo (.NSP/.XCI). Automático segue o padrão das configurações.", color = SwitchColors.Muted, fontSize = (u.value * 0.026f).sp)
+                                EmulatorOptionGrid(emulatorOptions, draftEmulator, onDraftEmulator, u)
+                            }
                         }
                         "Favoritos" -> {
                             CompactEditAction(
