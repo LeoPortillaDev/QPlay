@@ -25,6 +25,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -506,6 +512,7 @@ class MainActivity : ComponentActivity() {
         var apps by remember { mutableStateOf<List<InstalledApp>>(emptyList()) }
         var peanuts by remember { mutableStateOf<String?>(null) }
         var screen by remember { mutableStateOf(Screen.Home) }
+        var loadingEntry by remember { mutableStateOf<Entry?>(null) }
         var scanning by remember { mutableStateOf(false) }
         var refreshToken by remember { mutableIntStateOf(0) }
         var selectedApps by remember { mutableStateOf(prefs.getStringSet("selected_apps", emptySet()).orEmpty()) }
@@ -578,6 +585,14 @@ class MainActivity : ComponentActivity() {
                     toast("Não foi possível guardar esta imagem.")
                 }
             }
+        }
+
+        LaunchedEffect(loadingEntry) {
+            val entry = loadingEntry ?: return@LaunchedEffect
+            delay(10_000)
+            if (entry.nup != null) launchNup(entry.nup, entry.key)
+            else entry.pkg?.let { launchAndroidApp(it) }
+            loadingEntry = null
         }
 
         LaunchedEffect(refreshToken) {
@@ -718,6 +733,7 @@ class MainActivity : ComponentActivity() {
             val activeKeyboard = keyboard
             // O teclado substitui a página inteira (nada de Dialog nem teclado do Android).
             if (activeKeyboard != null) SwitchKeyboard(activeKeyboard, onClose = { keyboard = null })
+            else if (loadingEntry != null) GameLoadingScreen()
             else when (screen) {
                 Screen.Home -> HomeScreen(
                     entries = visibleEntries,
@@ -730,11 +746,7 @@ class MainActivity : ComponentActivity() {
                     avatar = avatarBitmap,
                     scanning = scanning,
                     scanMessage = scanMessage,
-                    onOpen = { e ->
-                        val nup = e.nup
-                        val pkg = e.pkg
-                        if (nup != null) launchNup(nup, e.key) else if (pkg != null) launchAndroidApp(pkg)
-                    },
+                    onOpen = { e -> loadingEntry = e },
                     onEdit = openEdit,
                     onProfile = { settingsCategory = "Perfil"; screen = Screen.Settings },
                     onPickFolder = pickFolder,
@@ -915,6 +927,60 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        }
+    }
+
+    @Composable
+    private fun GameLoadingScreen() {
+        val transition = rememberInfiniteTransition(label = "game-loading-snap")
+        val snapY by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = -9f,
+            animationSpec = infiniteRepeatable(tween(675), RepeatMode.Reverse),
+            label = "joycon-snap"
+        )
+        BoxWithConstraints(
+            Modifier.fillMaxSize().background(Color(0xFF0D0D0D))
+        ) {
+            val u = maxHeight
+            Row(
+                Modifier.align(Alignment.BottomEnd).padding(end = u * 0.078f, bottom = u * 0.067f),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    Modifier.padding(end = u * 0.020f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier.size(u * 0.021f, u * 0.050f)
+                            .background(Color.Transparent, RoundedCornerShape(topStart = u * 0.012f, bottomStart = u * 0.012f))
+                    ) {
+                        Box(Modifier.fillMaxSize().background(Color.Transparent).then(
+                            Modifier
+                        ))
+                        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                            drawRoundRect(
+                                color = Color.White,
+                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = size.width * 0.18f),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.width * 0.45f)
+                            )
+                            drawCircle(Color.White, radius = size.width * 0.16f, center = androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.22f))
+                        }
+                    }
+                    Box(
+                        Modifier.padding(start = u * 0.006f).size(u * 0.021f, u * 0.050f)
+                            .offset(y = (snapY / 1080f) * u)
+                            .background(Color.White, RoundedCornerShape(topEnd = u * 0.012f, bottomEnd = u * 0.012f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(Modifier.size(u * 0.007f).background(Color(0xFF0D0D0D), androidx.compose.foundation.shape.CircleShape))
+                    }
+                }
+                androidx.compose.foundation.layout.Column {
+                    Text("NINTENDO", color = Color.White, fontSize = (u.value * 0.012f).sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 3.8.sp)
+                    Text("SWITCH", color = Color.White, fontSize = (u.value * 0.029f).sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp, lineHeight = (u.value * 0.029f).sp)
+                }
+            }
         }
     }
 
