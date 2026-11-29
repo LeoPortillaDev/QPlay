@@ -60,6 +60,9 @@ class GameMenuAccessibilityService : AccessibilityService() {
             ServiceDiag.foreground = value ?: "nenhum"
         }
     private var overlay: View? = null
+    private var closeFlowOverlay: View? = null
+    private var closeFlowStage = 0
+    private var closeFlowSelection = 1
     private var cover: View? = null
     private var coverShownAt = 0L
     private var lastHomeAt = 0L
@@ -284,13 +287,141 @@ class GameMenuAccessibilityService : AccessibilityService() {
             if (trigger) {
                 if (now - lastHomeAt > 450) {
                     lastHomeAt = now
-                    if (overlay != null) hideMenu() else showMenu()
+                    if (closeFlowOverlay != null) return@onKeyEvent true
+                    if (isSupportedEmulator(foregroundPackage)) startCloseFlow() else if (overlay != null) hideMenu() else showMenu()
                 }
             }
             return true
         }
+        if (closeFlowOverlay != null) return handleCloseFlowKey(key, event.action)
         if (overlay != null) return handleOverlayKey(key, event.action)
         return false
+    }
+
+    private fun startCloseFlow() {
+        if (closeFlowOverlay != null) return
+        hideMenu()
+        closeFlowStage = 1
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(0xFFE60012.toInt())
+            isFocusable = true
+            isFocusableInTouchMode = true
+            setOnKeyListener { _, code, event -> handleCloseFlowKey(code, event.action) }
+        }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        val left = TextView(this).apply { text = "▯"; textSize = 104f; setTextColor(-1); typeface = Typeface.DEFAULT_BOLD }
+        val right = TextView(this).apply { text = "▮"; textSize = 104f; setTextColor(-1); typeface = Typeface.DEFAULT_BOLD }
+        row.addView(left); row.addView(right)
+        root.addView(row, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        val brand = TextView(this).apply {
+            text = "NINTENDO\nSWITCH"; gravity = Gravity.CENTER; setTextColor(-1)
+            textSize = 26f; letterSpacing = 0.12f; typeface = Typeface.create("sans-serif-black", Typeface.BOLD); alpha = 0f
+        }
+        root.addView(brand, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply { topMargin = dp(210) })
+        val wm = pickOverlayDisplay()
+        overlayWm = wm
+        val params = WindowManager.LayoutParams(-1, -1, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            android.graphics.PixelFormat.OPAQUE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        runCatching { wm?.addView(root, params); closeFlowOverlay = root; root.requestFocus() }.onFailure {
+            closeFlowOverlay = null; showCloseConfirmation(); return
+        }
+        left.translationX = -dp(180).toFloat()
+        right.translationY = -dp(240).toFloat()
+        left.animate().translationX(0f).setDuration(480).setInterpolator(android.view.animation.OvershootInterpolator(1.25f)).start()
+        right.animate().translationY(0f).setStartDelay(160).setDuration(480).setInterpolator(android.view.animation.OvershootInterpolator(1.25f)).start()
+        brand.animate().alpha(1f).setStartDelay(620).setDuration(280).start()
+        handler.postDelayed({ if (closeFlowStage == 1) { removeCloseFlowOverlay(); showCloseConfirmation() } }, 1150)
+    }
+
+    private fun showCloseConfirmation() {
+        closeFlowStage = 2
+        closeFlowSelection = 1
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(0xA6000000.toInt()); isFocusable = true; isFocusableInTouchMode = true
+            setOnKeyListener { _, code, event -> handleCloseFlowKey(code, event.action) }
+        }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(34), dp(30), dp(34), dp(24))
+            background = GradientDrawable().apply { setColor(0xFF2D2D2D.toInt()); cornerRadius = dp(14).toFloat() }
+        }
+        card.addView(TextView(this).apply {
+            text = "Fechar este software?"; textSize = 25f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(-1); gravity = Gravity.CENTER
+        })
+        card.addView(TextView(this).apply {
+            text = "Os dados não salvos serão perdidos."; textSize = 16f; setTextColor(0xFFE2E2E2.toInt())
+            gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(28))
+        })
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        val cancel = TextView(this).apply {
+            text = "Cancelar"; textSize = 17f; gravity = Gravity.CENTER; setTextColor(-1)
+            setPadding(dp(24), dp(14), dp(24), dp(14)); setOnClickListener { cancelCloseFlow() }
+        }
+        val close = TextView(this).apply {
+            text = "Fechar"; textSize = 17f; gravity = Gravity.CENTER; setTextColor(-1)
+            setPadding(dp(24), dp(14), dp(24), dp(14)); setOnClickListener { confirmCloseFlow() }
+        }
+        actions.addView(cancel); actions.addView(close); card.addView(actions)
+        root.addView(card, FrameLayout.LayoutParams((dispMetrics.widthPixels * 0.72f).toInt().coerceAtMost(dp(770)), -2, Gravity.CENTER))
+        val wm = pickOverlayDisplay(); overlayWm = wm
+        val params = WindowManager.LayoutParams(-1, -1, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            android.graphics.PixelFormat.TRANSLUCENT)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        runCatching { wm?.addView(root, params); closeFlowOverlay = root; root.requestFocus() }.onFailure {
+            closeFlowOverlay = null; endGame(); return
+        }
+        updateCloseSelection(cancel, close)
+    }
+
+    private fun updateCloseSelection(cancel: TextView, close: TextView) {
+        listOf(cancel, close).forEachIndexed { index, view ->
+            val active = index == closeFlowSelection
+            view.background = GradientDrawable().apply {
+                setColor(if (active) 0xFF3A3A3A.toInt() else 0xFF2D2D2D.toInt())
+                cornerRadius = dp(8).toFloat()
+                if (active) setStroke(dp(3), 0xFF00FFC6.toInt())
+            }
+            view.typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        }
+    }
+
+    private fun handleCloseFlowKey(key: Int, action: Int): Boolean {
+        if (action != KeyEvent.ACTION_DOWN) return true
+        if (closeFlowStage == 1) {
+            if (key == KeyEvent.KEYCODE_BUTTON_B || key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_ESCAPE) cancelCloseFlow()
+            return true
+        }
+        when (key) {
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_R1 -> {
+                closeFlowSelection = 1 - closeFlowSelection
+                val row = closeFlowOverlay?.let { findActionsRow(it) }
+                val cancel = row?.getChildAt(0) as? TextView
+                val close = row?.getChildAt(1) as? TextView
+                if (cancel != null && close != null) updateCloseSelection(cancel, close)
+            }
+            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_CENTER ->
+                if (closeFlowSelection == 1) confirmCloseFlow() else cancelCloseFlow()
+            KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> cancelCloseFlow()
+        }
+        return true
+    }
+
+    private fun findActionsRow(view: View): LinearLayout? {
+        if (view is LinearLayout && view.childCount == 2 && view.getChildAt(0) is TextView && view.getChildAt(1) is TextView) return view
+        if (view is android.view.ViewGroup) for (i in 0 until view.childCount) findActionsRow(view.getChildAt(i))?.let { return it }
+        return null
+    }
+
+    private fun cancelCloseFlow() { removeCloseFlowOverlay(); closeFlowStage = 0 }
+    private fun confirmCloseFlow() { removeCloseFlowOverlay(); closeFlowStage = 0; endGame() }
+    private fun removeCloseFlowOverlay() {
+        val view = closeFlowOverlay ?: return
+        runCatching { overlayWm?.removeView(view) }
+        closeFlowOverlay = null
     }
 
     /**
@@ -995,7 +1126,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
             hideMenu()
             foregroundPackage = null
             prefs.edit().remove("dirty_pkg").apply()
-            dexCloseApps(listOf(gamePkg), "Encerrando o jogo…", dex)
+            dexCloseApps(listOf(gamePkg), "Fechando o software...", dex)
             return
         }
         // Mesmo comando do "Fechar tudo" da biblioteca (que já funciona), com o aviso de encerramento.
@@ -1003,7 +1134,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
         foregroundPackage = null
         prefs.edit().remove("dirty_pkg").apply()
         if (canSwipe()) {
-            closeAllExceptFrontend("Encerrando o jogo…")
+            closeAllExceptFrontend("Fechando o software...")
             return
         }
         endGameLegacy()
@@ -1047,7 +1178,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
      */
     private fun closeGameViaRecents(pkg: String?) {
         // O aviso precisa deixar o toque passar, senão o gesto cairia nele em vez do seletor de apps.
-        showCover("Encerrando o jogo…", touchable = false)
+        showCover("Fechando o software...", touchable = false)
         nativeRecentsMode = false
         val opened = runCatching { performGlobalAction(GLOBAL_ACTION_RECENTS) }.getOrDefault(false)
         if (!opened) {
@@ -1122,7 +1253,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
      * É o mesmo que o usuário faria com o dedo; o Android não oferece API pública para encerrar outro app em primeiro plano.
      * Ao terminar, traz o QPlay de volta e chama [done].
      */
-    fun forceStop(pkg: String, message: String = "Encerrando o jogo…", done: () -> Unit) {
+    fun forceStop(pkg: String, message: String = "Fechando o software...", done: () -> Unit) {
         showCover(message)
         val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", pkg, null))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
@@ -1380,6 +1511,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
         if (instance === this) instance = null
         runCatching { prefs.unregisterOnSharedPreferenceChangeListener(prefsListener) }
         hideMenu()
+        removeCloseFlowOverlay()
         hideCover()
         foregroundPackage = null
         super.onDestroy()
