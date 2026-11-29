@@ -637,7 +637,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
             }
         }
 
-        val modalWidth = dp(770).coerceAtMost((dm.widthPixels * 0.88f).toInt())
+        val modalWidth = dp(680).coerceAtMost((dm.widthPixels * 0.82f).toInt())
         val modalCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             isClickable = true
@@ -654,21 +654,21 @@ class GameMenuAccessibilityService : AccessibilityService() {
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(40), dp(48), dp(40), dp(48))
+            setPadding(dp(30), dp(34), dp(30), dp(34))
         }
         body.addView(TextView(this).apply {
             text = "Fechar este software?"
             setTextColor(0xFFFFFFFF.toInt())
-            textSize = 24f
+            textSize = 21f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
         })
         body.addView(TextView(this).apply {
             text = "Os dados não salvos serão perdidos."
             setTextColor(0xFFB8B8B8.toInt())
-            textSize = 16f
+            textSize = 14f
             gravity = Gravity.CENTER
-            setPadding(0, dp(12), 0, 0)
+            setPadding(0, dp(10), 0, 0)
         })
         modalCard.addView(body)
 
@@ -680,7 +680,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
         // Linha de ações: "Voltar ao menu" (QPlay) e "Fechar" (endGame)
         val actionsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(76))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(64))
         }
 
         val optionTitles = listOf("Voltar ao menu", "Fechar")
@@ -704,18 +704,18 @@ class GameMenuAccessibilityService : AccessibilityService() {
                 background = GradientDrawable().apply {
                     setColor(0x00000000)
                     cornerRadius = dp(6).toFloat()
-                    setStroke(dp(3), cyan)
+                    setStroke(dp(2), cyan)
                 }
                 visibility = View.INVISIBLE
             }
             slot.addView(selectionBorderView, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
-            ).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
+            ).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
 
             val labelView = TextView(this).apply {
                 text = title
-                textSize = 20f
+                textSize = 17f
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
                 setTextColor(0xFFFFFFFF.toInt())
@@ -1462,30 +1462,39 @@ class GameMenuAccessibilityService : AccessibilityService() {
         coverWm = pickOverlayDisplay()
         coverShownAt = System.currentTimeMillis()
         loadPalette()
+        // Tela de espera escura, no mesmo padrão visual do menu Switch; nunca exibe o painel branco do Android.
         val view = FrameLayout(this).apply {
-            setBackgroundColor(cPanel)
+            setBackgroundColor(0xFF171B22.toInt())
             isClickable = touchable
         }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(28), dp(24), dp(28), dp(24))
+            background = GradientDrawable().apply {
+                setColor(0xFF2D2D2D.toInt())
+                cornerRadius = dp(18).toFloat()
+            }
+            elevation = dp(18).toFloat()
         }
         box.addView(TextView(this).apply {
             text = message
-            setTextColor(cInk)
-            textSize = 22f
+            setTextColor(0xFFFFFFFF.toInt())
+            textSize = 21f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
         })
-        box.addView(View(this).apply { setBackgroundColor(cAccent) }, LinearLayout.LayoutParams(dp(120), dp(4)).apply {
+        val progressLine = View(this).apply { setBackgroundColor(cAccent) }
+        box.addView(progressLine, LinearLayout.LayoutParams(dp(112), dp(4)).apply {
             topMargin = dp(14)
         })
         box.addView(TextView(this).apply {
             text = "Aguarde alguns segundos"
-            setTextColor(cMuted)
+            setTextColor(0xFFB8B8B8.toInt())
             textSize = 13f
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
             gravity = Gravity.CENTER
-            setPadding(0, dp(12), 0, 0)
+            setPadding(0, dp(10), 0, 0)
         })
         view.addView(box, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT,
