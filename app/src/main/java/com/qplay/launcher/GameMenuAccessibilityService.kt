@@ -1146,15 +1146,12 @@ class GameMenuAccessibilityService : AccessibilityService() {
     private fun beginClosingUi() {
         coverShownAt = System.currentTimeMillis()
         val root = overlay as? FrameLayout ?: return
-        root.setBackgroundColor(0xFF171B22.toInt())
-        if (root.childCount > 0) {
-            root.getChildAt(0).animate().alpha(0f).setDuration(180L).withEndAction {
-                root.getChildAt(0)?.visibility = View.GONE
-            }.start()
-        }
-        val bannerHeight = dp(84)
-        val targetY = (dispMetrics.heightPixels / 2f) - (bannerHeight / 2f)
-        switchClosingBanner?.animate()?.translationY(targetY)?.setDuration(320L)?.start()
+        // Mantém a confirmação visível e escurece o fundo, como na referência.
+        root.setBackgroundColor(0xFF252525.toInt())
+        root.isClickable = false
+        root.isFocusable = false
+        // A barra permanece no topo durante o encerramento.
+        switchClosingBanner?.animate()?.translationY(0f)?.setDuration(220L)?.start()
     }
 
     /** Vai para a biblioteca mantendo o jogo aberto em segundo plano. */
@@ -1165,19 +1162,22 @@ class GameMenuAccessibilityService : AccessibilityService() {
     }
 
     private fun endGame() {
+        // DeX (segundo monitor): o Recents não funciona igual; encerra o app do jogo por Informações do app.
         val dex = dexDisplayId()
         val gamePkg = foregroundPackage ?: prefs.getString("last_emulator_pkg", null)
         if (dex != null && gamePkg != null && canForceStop()) {
+            hideMenu()
             foregroundPackage = null
             prefs.edit().remove("dirty_pkg").apply()
-            dexCloseApps(listOf(gamePkg), "Fechando o software...", dex)
+            dexCloseApps(listOf(gamePkg), "Encerrando o jogo…", dex)
             return
         }
+        // Mesmo comando do "Fechar tudo" da biblioteca (que já funciona), com o aviso de encerramento.
+        hideMenu()
         foregroundPackage = null
         prefs.edit().remove("dirty_pkg").apply()
         if (canSwipe()) {
-            // Fecha somente o jogo atual; nunca aciona "Fechar tudo" do Android.
-            closeGameViaRecents(gamePkg)
+            closeAllExceptFrontend("Encerrando o jogo…")
             return
         }
         endGameLegacy()
@@ -1186,6 +1186,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
     private fun endGameLegacy() {
         // Se o serviço já "esqueceu" o emulador, usa o último que o QPlay abriu.
         val emulator = foregroundPackage ?: prefs.getString("last_emulator_pkg", null)
+        hideMenu()
         foregroundPackage = null
         if (canSwipe()) {
             // Mesmo caminho que você faz com o dedo (apps recentes > arrastar o cartão para cima),
@@ -1200,10 +1201,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
             return
         }
         performGlobalAction(GLOBAL_ACTION_BACK)
-        handler.postDelayed({
-            openLibrary()
-            handler.postDelayed({ hideCover() }, 900L)
-        }, 250)
+        handler.postDelayed({ openLibrary() }, 250)
         if (emulator != null) {
             handler.postDelayed({
                 runCatching { (getSystemService(ACTIVITY_SERVICE) as ActivityManager).killBackgroundProcesses(emulator) }
@@ -1547,7 +1545,7 @@ class GameMenuAccessibilityService : AccessibilityService() {
         }
         // Segurança: a tela de aviso nunca fica presa.
         // A tela de encerramento é removida pelo fluxo de conclusão; não usar timeout curto aqui.
-        if (!isClosingSoftware) handler.postDelayed({ hideCover() }, 30000L)
+        handler.postDelayed({ hideCover() }, 15000L)
     }
 
     private fun hideCover() {
