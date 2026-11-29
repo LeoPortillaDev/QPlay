@@ -646,9 +646,11 @@ class GameMenuAccessibilityService : AccessibilityService() {
         val openedFromQPlayHome = isQPlayHome() && !isSupportedEmulator(foregroundPackage)
         mainItems = if (openedFromQPlayHome) {
             // Na biblioteca: gerenciar o que está aberto.
-            listOf(
+            // No DeX o seletor de apps do Android não aceita o controle, então "Apps abertos" só aparece no celular.
+            val inDex = dexDisplayId() != null
+            listOfNotNull(
                 MenuItem("Continuar") { hideMenu() },
-                MenuItem("Apps abertos") { showApps() },
+                if (inDex) null else MenuItem("Apps abertos") { showApps() },
                 MenuItem("Fechar tudo (menos o QPlay)") { closeAllExceptFrontend() }
             )
         } else {
@@ -1247,8 +1249,11 @@ class GameMenuAccessibilityService : AccessibilityService() {
                         finished = true
                     }
                     if (finished) {
-                        // Segue para o próximo; o QPlay volta à frente no final e cobre a tela de Informações.
-                        handler.postDelayed({ next() }, 400)
+                        // Fecha a janela de Informações do app (Voltar fecha a tarefa) e segue para o próximo.
+                        if (focusedPackage()?.contains("settings", ignoreCase = true) == true) {
+                            performGlobalAction(GLOBAL_ACTION_BACK)
+                        }
+                        handler.postDelayed({ next() }, 500)
                     } else handler.postDelayed(this, 180)
                 }
             }
