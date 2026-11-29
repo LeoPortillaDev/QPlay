@@ -151,6 +151,11 @@ private const val DOCK_DIAMETER = 0.119f
 private const val MIN_SLOTS = 8
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        // A introdução só deve tocar uma vez por processo; voltar do jogo não é uma nova abertura.
+        private var startupIntroShownInProcess = false
+    }
+
     private val peanutsPackages = listOf("dev.nxnative.android", "dev.bananative.android", "dev.nxnative.android.play")
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -492,7 +497,7 @@ class MainActivity : ComponentActivity() {
         var apps by remember { mutableStateOf<List<InstalledApp>>(emptyList()) }
         var peanuts by remember { mutableStateOf<String?>(null) }
         var screen by remember { mutableStateOf(Screen.Home) }
-        var showStartupIntro by rememberSaveable { mutableStateOf(true) }
+        var showStartupIntro by remember { mutableStateOf(!startupIntroShownInProcess) }
         var showGameLoading by remember { mutableStateOf(false) }
         var pendingGameLaunch by remember { mutableStateOf<(() -> Unit)?>(null) }
         var scanning by remember { mutableStateOf(false) }
@@ -687,13 +692,17 @@ class MainActivity : ComponentActivity() {
             screen = Screen.Edit
         }
 
-        LaunchedEffect(Unit) {
-            playUiTone(ToneGenerator.TONE_PROP_ACK)
-            delay(180)
-            playUiTone(ToneGenerator.TONE_PROP_BEEP2)
-            // A introdução completa permanece visível durante toda a animação.
-            delay(1_850)
-            showStartupIntro = false
+        LaunchedEffect(showStartupIntro) {
+            if (showStartupIntro) {
+                // Marca no processo antes da animação: recriar a Activity ao voltar do jogo
+                // não pode disparar a introdução novamente.
+                startupIntroShownInProcess = true
+                playUiTone(ToneGenerator.TONE_PROP_ACK)
+                delay(180)
+                playUiTone(ToneGenerator.TONE_PROP_BEEP2)
+                delay(1_850)
+                showStartupIntro = false
+            }
         }
         LaunchedEffect(showGameLoading) {
             if (showGameLoading) {
@@ -931,9 +940,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-            if (showGameLoading) {
-                GameLoadingScreen()
-            } else if (showStartupIntro) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = showGameLoading || showStartupIntro,
+                enter = androidx.compose.animation.fadeIn(animationSpec = tween(450)),
+                exit = androidx.compose.animation.fadeOut(animationSpec = tween(550))
+            ) {
+                // A mesma animação Nintendo é usada na abertura e na entrada do jogo.
                 StartupIntroScreen()
             }
         }
