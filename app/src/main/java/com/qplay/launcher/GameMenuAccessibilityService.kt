@@ -62,6 +62,9 @@ class GameMenuAccessibilityService : AccessibilityService() {
     private var overlay: View? = null
     private var cover: View? = null
     private var coverSpinRunnable: Runnable? = null
+    private var launchCover: View? = null
+    private var launchCoverHideRunnable: Runnable? = null
+    private var launchCoverActive = false
     private var coverShownAt = 0L
     private var lastHomeAt = 0L
     private var lastHomeDownAt = 0L
@@ -199,6 +202,15 @@ class GameMenuAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val pkg = event?.packageName?.toString() ?: return
+        if (launchCoverActive && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            pkg != packageName && !isSystemPackage(pkg) &&
+            event.className?.toString().orEmpty().endsWith("Activity")
+        ) {
+            launchCoverHideRunnable?.let { handler.removeCallbacks(it) }
+            val dismiss = Runnable { hideGameLaunchCover() }
+            launchCoverHideRunnable = dismiss
+            handler.postDelayed(dismiss, 950L)
+        }
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
             pkg != packageName && !isSystemPackage(pkg) &&
             event.className?.toString().orEmpty().endsWith("Activity")
@@ -285,13 +297,6 @@ class GameMenuAccessibilityService : AccessibilityService() {
             refreshForeground()
         }
         val qplayHome = isQPlayHome()
-        // O botão B/Voltar não deve encerrar o QPlay quando a biblioteca está aberta.
-        // Com o menu de sistema aberto, o B continua podendo cancelar esse menu.
-        if (qplayHome && overlay == null &&
-            (key == KeyEvent.KEYCODE_BUTTON_B || key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_ESCAPE)
-        ) {
-            return true
-        }
         if (isHome && (isSupportedEmulator(foregroundPackage) || qplayHome)) {
             // HOME abre o menu; com o menu aberto, HOME de novo fecha.
             // Alguns controles mandam mais de um código por aperto: ignora repetições em menos de meio segundo.
@@ -1179,6 +1184,14 @@ class GameMenuAccessibilityService : AccessibilityService() {
             dexCloseApps(listOf(gamePkg), "Fechando o software...", dex)
             return
         }
+        // Android não oferece API pública para matar outro app: usar Informações do app
+        // e confirmar Forçar parada é o caminho preciso para encerrar apenas este jogo.
+        if (gamePkg != null && canForceStop()) {
+            forceStop(gamePkg, "Fechando o software...") {
+                handler.postDelayed({ hideCover() }, 900L)
+            }
+            return
+        }
         if (canSwipe()) {
             closeGameViaRecents(gamePkg)
             return
@@ -1634,6 +1647,105 @@ class GameMenuAccessibilityService : AccessibilityService() {
 
         // Segurança: a tela nunca fica presa; o fluxo normal também a remove ao concluir.
         handler.postDelayed({ hideCover() }, 30000L)
+    }
+
+    /**
+     * Exibe a tela preta aprovada acima do jogo enquanto o Android inicia o emulador.
+     * O serviço mantém o overlay visível mesmo depois que a Activity do QPlay vai para segundo plano.
+     */
+    fun showGameLaunchCover() {
+        hideGameLaunchCover()
+        val wm = pickOverlayDisplay() ?: return
+        val root = FrameLayout(this).apply { setBackgroundColor(0xFF0D0D0D.toInt()) }
+        val brand = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val joyPair = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val left = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                setColor(android.graphics.Color.TRANSPARENT)
+                setStroke(dp(3), 0xFFFFFFFF.toInt())
+                cornerRadii = floatArrayOf(dp(13).toFloat(), dp(13).toFloat(), 0f, 0f, 0f, 0f, dp(13).toFloat(), dp(13).toFloat())
+            }
+        }
+        left.addView(View(this).apply {
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFFFFFFFF.toInt()) }
+        }, FrameLayout.LayoutParams(dp(7), dp(7), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(10) })
+        val right = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                setColor(0xFFFFFFFF.toInt())
+                cornerRadii = floatArrayOf(0f, 0f, dp(13).toFloat(), dp(13).toFloat(), dp(13).toFloat(), dp(13).toFloat(), 0f, 0f)
+            }
+        }
+        right.addView(View(this).apply {
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF0D0D0D.toInt()) }
+        }, FrameLayout.LayoutParams(dp(7), dp(7), Gravity.CENTER))
+        joyPair.addView(left, LinearLayout.LayoutParams(dp(23), dp(54)))
+        joyPair.addView(right, LinearLayout.LayoutParams(dp(23), dp(54)).apply { leftMargin = dp(6) })
+        brand.addView(joyPair)
+        val wordmark = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, 0, 0)
+            addView(TextView(this@GameMenuAccessibilityService).apply {
+                text = "NINTENDO"
+                setTextColor(0xFFFFFFFF.toInt())
+                textSize = 9f
+                typeface = Typeface.DEFAULT_BOLD
+                letterSpacing = 0.22f
+            })
+            addView(TextView(this@GameMenuAccessibilityService).apply {
+                text = "SWITCH"
+                setTextColor(0xFFFFFFFF.toInt())
+                textSize = 23f
+                typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+            })
+        }
+        brand.addView(wordmark)
+        root.addView(brand, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM or Gravity.END
+        ).apply { rightMargin = dp(84); bottomMargin = dp(72) })
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            android.graphics.PixelFormat.OPAQUE
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        }
+        runCatching { wm.addView(root, params); launchCover = root; coverWm = wm }
+        launchCoverActive = true
+        val bob = android.animation.ObjectAnimator.ofFloat(right, View.TRANSLATION_Y, -dp(9).toFloat(), 0f).apply {
+            duration = 675L
+            repeatMode = android.animation.ValueAnimator.REVERSE
+            repeatCount = android.animation.ValueAnimator.INFINITE
+            start()
+        }
+        root.tag = bob
+        val timeout = Runnable { hideGameLaunchCover() }
+        launchCoverHideRunnable = timeout
+        handler.postDelayed(timeout, 30000L)
+    }
+
+    fun hideGameLaunchCover() {
+        launchCoverHideRunnable?.let { handler.removeCallbacks(it) }
+        launchCoverHideRunnable = null
+        launchCoverActive = false
+        val view = launchCover ?: return
+        (view.tag as? android.animation.ObjectAnimator)?.cancel()
+        view.animate().alpha(0f).setDuration(550L).withEndAction {
+            runCatching { coverWm?.removeView(view) }
+            if (launchCover === view) launchCover = null
+        }.start()
     }
 
     private fun hideCover() {
