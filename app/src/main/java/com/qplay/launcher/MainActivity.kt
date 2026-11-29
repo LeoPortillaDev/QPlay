@@ -675,7 +675,26 @@ class MainActivity : ComponentActivity() {
         var uiSoundsEnabled by remember { mutableStateOf(prefs.getBoolean("ui_sounds_enabled", true)) }
         var uiSoundVolume by remember { mutableStateOf(prefs.getInt("ui_sound_volume", 35).toFloat()) }
         var avatarUri by remember { mutableStateOf(prefs.getString("profile_avatar_uri", null)?.let(Uri::parse)) }
-        var updateStatus by remember { mutableStateOf("Confira se há uma versão nova do QPlay.") }
+        var updateStatus by remember { mutableStateOf("Verificando atualizações automaticamente...") }
+        var pendingUpdateApk by remember { mutableStateOf<File?>(null) }
+        var updateAvailable by remember { mutableStateOf(false) }
+
+        LaunchedEffect(Unit) {
+            scope.launch {
+                try {
+                    val update = downloadLatestRelease()
+                    if (update == null) {
+                        updateStatus = "QPlay está atualizado."
+                    } else {
+                        pendingUpdateApk = update.second
+                        updateAvailable = true
+                        updateStatus = "Nova versão ${update.first} encontrada e baixada. Confirme a instalação em Sistema."
+                    }
+                } catch (_: Exception) {
+                    updateStatus = "Não foi possível verificar agora. Você pode tentar manualmente."
+                }
+            }
+        }
 
         // Rascunho da página "Personalizar jogo"
         var editEntry by remember { mutableStateOf<Entry?>(null) }
@@ -1004,20 +1023,26 @@ class MainActivity : ComponentActivity() {
                     peanutsStatus = if (peanuts != null) "Peanuts: conectado ($peanuts)" else "Peanuts: não detectado",
                     version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty(),
                     updateStatus = updateStatus,
+                    updateAvailable = updateAvailable,
                     onCheckUpdates = {
                         scope.launch {
-                            updateStatus = "Verificando atualizações no GitHub..."
                             try {
-                                val update = downloadLatestRelease()
-                                if (update == null) {
-                                    updateStatus = "Você já está usando a versão mais recente."
-                                } else {
-                                    updateStatus = "Versão ${update.first} encontrada. Preparando instalação..."
-                                    installDownloadedUpdate(update.second)
-                                    updateStatus = "APK baixado. Confirme a instalação na janela do Android."
+                                var apk = pendingUpdateApk
+                                if (apk == null) {
+                                    updateStatus = "Verificando atualizações no GitHub..."
+                                    val update = downloadLatestRelease()
+                                    if (update == null) {
+                                        updateStatus = "Você já está usando a versão mais recente."
+                                        return@launch
+                                    }
+                                    apk = update.second
+                                    pendingUpdateApk = apk
+                                    updateAvailable = true
                                 }
+                                installDownloadedUpdate(apk)
+                                updateStatus = "Confirme a instalação na janela do Android."
                             } catch (e: Exception) {
-                                updateStatus = e.message ?: "Não foi possível verificar atualizações."
+                                updateStatus = e.message ?: "Não foi possível instalar a atualização."
                             }
                         }
                     },
