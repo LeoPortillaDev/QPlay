@@ -1146,6 +1146,7 @@ class MainActivity : ComponentActivity() {
                             emulatorOptions = emulatorOptions,
                             draftEmulator = draftEmulator, onDraftEmulator = { draftEmulator = it },
                             isNupGame = e.nup != null && e.nup.fileName.substringAfterLast('.', "").equals("nup", true),
+                            isAndroidNative = e.pkg != null,
                             nupOptions = nupOptions,
                             draftNupApp = draftNupApp,
                             onDraftNupApp = { draftNupApp = it },
@@ -1172,8 +1173,8 @@ class MainActivity : ComponentActivity() {
                                 prefs.edit()
                                     .putString("edit_name_" + e.key, newTitle)
                                     .putString("group_" + e.key, group)
-                                    .putString("edit_emu_" + e.key, draftEmulator)
-                                    .putString("edit_nup_app_" + e.key, draftNupApp)
+                                    .putString("edit_emu_" + e.key, if (e.pkg != null) "" else draftEmulator)
+                                    .putString("edit_nup_app_" + e.key, if (e.pkg != null) "" else draftNupApp)
                                     .putStringSet("favorites", favoriteKeys)
                                     .apply()
                                 screen = Screen.Home
