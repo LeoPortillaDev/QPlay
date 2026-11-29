@@ -126,6 +126,8 @@ fun SettingsPage(
     onDefaultNupApp: (String) -> Unit,
     peanutsStatus: String,
     version: String,
+    updateStatus: String,
+    onCheckUpdates: () -> Unit,
     uiSoundsEnabled: Boolean,
     onUiSoundsEnabled: (Boolean) -> Unit,
     uiSoundVolume: Float,
@@ -302,6 +304,10 @@ fun SettingsPage(
                     }
                     else -> {
                         Text(peanutsStatus, color = SwitchColors.Ink, fontSize = body)
+                        Text("Atualizações do QPlay", color = SwitchColors.Muted, fontSize = body)
+                        SwitchButton("Verificar atualização", onCheckUpdates, icon = Icons.Rounded.Refresh)
+                        Text(updateStatus, color = SwitchColors.Muted, fontSize = (u.value * 0.026f).sp)
+                        Text("As versões oficiais são publicadas pelo GitHub. Ao encontrar uma nova versão, o Android pedirá confirmação para instalar por cima da atual.", color = SwitchColors.Muted, fontSize = (u.value * 0.026f).sp)
                         Text("Efeitos sonoros da interface", color = SwitchColors.Muted, fontSize = body)
                         SwitchButton(
                             if (uiSoundsEnabled) "Sons ligados" else "Sons desligados",
