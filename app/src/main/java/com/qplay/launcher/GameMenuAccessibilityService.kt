@@ -110,22 +110,27 @@ class GameMenuAccessibilityService : AccessibilityService() {
     private var overlayWm: WindowManager? = null
     private var coverWm: WindowManager? = null
 
-    private fun pickOverlayDisplay(): WindowManager? {
-        var target = android.view.Display.DEFAULT_DISPLAY
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            runCatching {
-                val all = windowsOnAllDisplays
-                for (i in 0 until all.size()) {
-                    val id = all.keyAt(i)
-                    if (id == android.view.Display.DEFAULT_DISPLAY) continue
-                    val hasGame = all.valueAt(i).any { w ->
-                        val p = w.root?.packageName?.toString()
-                        p != null && (isSupportedEmulator(p) || p == packageName)
-                    }
-                    if (hasGame) { target = id; break }
+    /** Id do segundo monitor (DeX) onde o jogo ou o QPlay estão, ou null no uso normal pelo celular. */
+    private fun dexDisplayId(): Int? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        return runCatching {
+            val all = windowsOnAllDisplays
+            var found: Int? = null
+            for (i in 0 until all.size()) {
+                val id = all.keyAt(i)
+                if (id == android.view.Display.DEFAULT_DISPLAY) continue
+                val hasGame = all.valueAt(i).any { w ->
+                    val p = w.root?.packageName?.toString()
+                    p != null && (isSupportedEmulator(p) || p == packageName)
                 }
+                if (hasGame) { found = id; break }
             }
-        }
+            found
+        }.getOrNull()
+    }
+
+    private fun pickOverlayDisplay(): WindowManager? {
+        val target = dexDisplayId() ?: android.view.Display.DEFAULT_DISPLAY
         if (target != android.view.Display.DEFAULT_DISPLAY) {
             val display = runCatching {
                 (getSystemService(DISPLAY_SERVICE) as android.hardware.display.DisplayManager).getDisplay(target)
@@ -322,6 +327,16 @@ class GameMenuAccessibilityService : AccessibilityService() {
      * O QPlay também é fechado pelo Android e reaberto em seguida; nada se perde (tudo fica salvo).
      */
     private fun closeAllExceptFrontend(message: String = "Fechando os apps…") {
+        val dex = dexDisplayId()
+        if (dex != null && canForceStop()) {
+            hideMenu()
+            foregroundPackage = null
+            prefs.edit().remove("dirty_pkg").apply()
+            val peanuts = listOfNotNull(prefs.getString("peanuts_pkg", null), prefs.getString("last_emulator_pkg", null)) +
+                listOf("dev.nxnative.android", "dev.bananative.android", "dev.nxnative.android.play")
+            dexCloseApps((switchEmulatorPackages + peanuts).filter { it != packageName }.distinct(), message, dex)
+            return
+        }
         if (!canSwipe()) {
             android.widget.Toast.makeText(this, "Desligue e ligue o serviço do QPlay em Acessibilidade (nova permissão).", android.widget.Toast.LENGTH_LONG).show()
             return
@@ -971,6 +986,16 @@ class GameMenuAccessibilityService : AccessibilityService() {
     }
 
     private fun endGame() {
+        // DeX (segundo monitor): o Recents não funciona igual; encerra o app do jogo por Informações do app.
+        val dex = dexDisplayId()
+        val gamePkg = foregroundPackage ?: prefs.getString("last_emulator_pkg", null)
+        if (dex != null && gamePkg != null && canForceStop()) {
+            hideMenu()
+            foregroundPackage = null
+            prefs.edit().remove("dirty_pkg").apply()
+            dexCloseApps(listOf(gamePkg), "Encerrando o jogo…", dex)
+            return
+        }
         // Mesmo comando do "Fechar tudo" da biblioteca (que já funciona), com o aviso de encerramento.
         hideMenu()
         foregroundPackage = null
@@ -1141,6 +1166,79 @@ class GameMenuAccessibilityService : AccessibilityService() {
             }
         }
         handler.postDelayed(tick, 500)
+    }
+
+    /**
+     * Modo DeX: para cada app, abre as Informações do app no monitor externo, toca em "Forçar parada" e confirma,
+     * lendo as janelas daquele monitor. O caminho do celular (Recents) não é tocado.
+     */
+    private fun dexCloseApps(pkgs: List<String>, message: String, displayId: Int) {
+        showCover(message)
+        val queue = ArrayDeque(pkgs.filter { p ->
+            runCatching { packageManager.getPackageInfo(p, 0) }.isSuccess
+        })
+        fun displayRoots(): List<AccessibilityNodeInfo> = runCatching {
+            windowsOnAllDisplays.get(displayId).orEmpty().mapNotNull { it.root }
+        }.getOrDefault(emptyList())
+
+        fun finishAll() {
+            val back = Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            val options = android.app.ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle()
+            runCatching { startActivity(back, options) }.onFailure { runCatching { startActivity(back) } }
+            val remaining = (4000L - (System.currentTimeMillis() - coverShownAt)).coerceAtLeast(0L)
+            handler.postDelayed({ hideCover() }, remaining + 900)
+        }
+
+        fun next() {
+            val pkg = queue.removeFirstOrNull()
+            if (pkg == null) { finishAll(); return }
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", pkg, null))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
+            val options = android.app.ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle()
+            if (runCatching { startActivity(intent, options) }.isFailure) {
+                ServiceDiag.forceStop = "DeX: não abriu as Informações do app"
+                next()
+                return
+            }
+            var stage = 0
+            var tries = 0
+            val tick = object : Runnable {
+                override fun run() {
+                    tries++
+                    var finished = false
+                    for (root in displayRoots()) {
+                        if (stage == 0) {
+                            val button = findClickable(root, FORCE_LABELS)
+                            if (button != null) {
+                                if (!button.isEnabled) { finished = true }
+                                else if (button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) stage = 1
+                                break
+                            }
+                        } else {
+                            val ok = findClickable(root, CONFIRM_LABELS)
+                            if (ok != null && ok.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                                ServiceDiag.forceStop = "DeX: concluída ($pkg)"
+                                finished = true
+                                break
+                            }
+                        }
+                    }
+                    if (!finished && tries > 24) {
+                        ServiceDiag.forceStop = "DeX: " + (if (stage == 0) "não achei Forçar parada" else "não achei a confirmação") + " ($pkg)"
+                        runCatching { (getSystemService(ACTIVITY_SERVICE) as ActivityManager).killBackgroundProcesses(pkg) }
+                        finished = true
+                    }
+                    if (finished) {
+                        // Segue para o próximo; o QPlay volta à frente no final e cobre a tela de Informações.
+                        handler.postDelayed({ next() }, 400)
+                    } else handler.postDelayed(this, 180)
+                }
+            }
+            handler.postDelayed(tick, 600)
+        }
+        next()
     }
 
     private fun finishForceStop(pkg: String, done: () -> Unit) {
