@@ -438,7 +438,8 @@ class MainActivity : ComponentActivity() {
         val peanuts = peanutsPackage()
         val fileHandlers = listOf(
             "application/x-nx-nsp" to "content://qplay.invalid/game.nsp",
-            "application/x-nx-xci" to "content://qplay.invalid/game.xci"
+            "application/x-nx-xci" to "content://qplay.invalid/game.xci",
+            "*/*" to "content://qplay.invalid/game.nsp"
         ).flatMap { (mime, sampleUri) ->
             val intent = Intent(Intent.ACTION_VIEW)
                 .addCategory(Intent.CATEGORY_DEFAULT)
@@ -456,7 +457,8 @@ class MainActivity : ComponentActivity() {
             }.any { it == "application/x-nx-nsp" || it == "application/x-nx-xci" }
             // Não exigir hasDataScheme("content"): muitos emuladores declaram o MIME
             // correto sem restringir o esquema, e por isso estavam sumindo da lista.
-            if (!exactType || pkg == packageName || pkg == peanuts ||
+            val gameCategory = activity.applicationInfo.category == android.content.pm.ApplicationInfo.CATEGORY_GAME
+            if ((!exactType && !gameCategory) || pkg == packageName || pkg == peanuts ||
                 pkg in knownPackages || !activity.exported) return@mapNotNull null
             val label = runCatching {
                 packageManager.getApplicationLabel(activity.applicationInfo).toString()
@@ -483,10 +485,14 @@ class MainActivity : ComponentActivity() {
             if (valid) result["$peanuts/$activity"] = NupHandler("Peanuts", peanuts, activity, null)
         }
 
-        val intent = Intent(Intent.ACTION_VIEW)
-            .addCategory(Intent.CATEGORY_DEFAULT)
-            .setDataAndType(Uri.parse("content://qplay.invalid/game.nup"), "application/octet-stream")
-        packageManager.queryIntentActivities(intent, PackageManager.MATCH_ALL).forEach { resolve ->
+        val nupIntents = listOf("application/x-nup", "application/octet-stream", "*/*").map { mime ->
+            Intent(Intent.ACTION_VIEW)
+                .addCategory(Intent.CATEGORY_DEFAULT)
+                .setDataAndType(Uri.parse("content://qplay.invalid/game.nup"), mime)
+        }
+        nupIntents.flatMap { intent ->
+            packageManager.queryIntentActivities(intent, PackageManager.MATCH_ALL)
+        }.forEach { resolve ->
             val activity = resolve.activityInfo ?: return@forEach
             val app = activity.applicationInfo
             val pkg = activity.packageName
