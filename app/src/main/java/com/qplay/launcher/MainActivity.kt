@@ -74,6 +74,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -278,41 +279,21 @@ class MainActivity : ComponentActivity() {
      * Tenta liberar uma instância anterior do emulador antes de abrir outro jogo.
      * killBackgroundProcesses é best-effort: o Android pode preservar processos em uso.
      */
+    /**
+     * Abre o jogo sem forçar parada do emulador nem abrir as Informações do Android.
+     * A animação do QPlay já cobre a transição; reiniciar o emulador aqui só acrescentava
+     * uma tela intermediária e fazia a abertura parecer um segundo boot.
+     */
     private fun startFresh(emulatorPkg: String, intent: Intent, forceStop: Boolean = false, onError: () -> Unit) {
         val prefs = getSharedPreferences("qplay_library", MODE_PRIVATE)
-        // O serviço de acessibilidade usa este pacote para reconhecer o emulador mesmo em builds com nome diferente.
         prefs.edit().putString("last_emulator_pkg", emulatorPkg).apply()
-        val openGame = {
-            try {
-                startActivity(intent)
-                // Lembra que esta sessão pode ainda estar viva (o Peanuts não encerra o processo sozinho).
-                prefs.edit().putString("dirty_pkg", emulatorPkg).apply()
-            } catch (_: Exception) {
-                onError()
-            }
+        try {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+            prefs.edit().putString("dirty_pkg", emulatorPkg).apply()
+        } catch (_: Exception) {
+            onError()
         }
-        if (!prefs.getBoolean("close_previous_session", true)) {
-            // Modo simples (comportamento antigo): abre direto, sem encerrar nada.
-            openGame()
-            return
-        }
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-        val service = GameMenuAccessibilityService.instance
-        if (forceStop &&
-            prefs.getBoolean("force_stop_accessibility", true) &&
-            prefs.getString("dirty_pkg", null) == emulatorPkg &&
-            service != null && service.canForceStop()
-        ) {
-            // Peanuts: "this process runs the host of X, not Y" = o processo do jogo anterior ainda existe.
-            // Só a parada forçada derruba esse processo.
-            prefs.edit().remove("dirty_pkg").apply()
-            service.forceStop(emulatorPkg, "Preparando o jogo…") { openGame() }
-            return
-        }
-        runCatching {
-            (getSystemService(ACTIVITY_SERVICE) as ActivityManager).killBackgroundProcesses(emulatorPkg)
-        }
-        window.decorView.postDelayed({ openGame() }, 400)
     }
 
     private fun launchNup(game: NupGame, key: String = "") {
@@ -515,7 +496,7 @@ class MainActivity : ComponentActivity() {
         var apps by remember { mutableStateOf<List<InstalledApp>>(emptyList()) }
         var peanuts by remember { mutableStateOf<String?>(null) }
         var screen by remember { mutableStateOf(Screen.Home) }
-        var showStartupIntro by remember { mutableStateOf(true) }
+        var showStartupIntro by rememberSaveable { mutableStateOf(true) }
         var showGameLoading by remember { mutableStateOf(false) }
         var pendingGameLaunch by remember { mutableStateOf<(() -> Unit)?>(null) }
         var scanning by remember { mutableStateOf(false) }
