@@ -287,8 +287,10 @@ class GameMenuAccessibilityService : AccessibilityService() {
             if (trigger) {
                 if (now - lastHomeAt > 450) {
                     lastHomeAt = now
-                    if (closeFlowOverlay != null) return@onKeyEvent true
-                    if (isSupportedEmulator(foregroundPackage)) startCloseFlow() else if (overlay != null) hideMenu() else showMenu()
+                    if (closeFlowOverlay == null) {
+                        if (isSupportedEmulator(foregroundPackage)) startCloseFlow()
+                        else if (overlay != null) hideMenu() else showMenu()
+                    }
                 }
             }
             return true
