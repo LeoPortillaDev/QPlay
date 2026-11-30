@@ -1,3 +1,4 @@
 <resources>
     <string name="qplay_accessibility_description">Home Menu do QPlay: detecta o botão Home enquanto um emulador está aberto para mostrar o menu rápido do QPlay. Também pode tocar em Forçar parada nas Informações do emulador para liberar o jogo anterior.</string>
+    <string name="widget_cartridge_description">Cartucho de um jogo da biblioteca Switch</string>
 </resources>

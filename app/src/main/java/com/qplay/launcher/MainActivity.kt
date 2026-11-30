@@ -125,6 +125,7 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import org.json.JSONObject
+import org.json.JSONArray
 
 private data class NupGame(val name: String, val uri: Uri, val fileName: String)
 private data class NupHandler(
@@ -910,6 +911,21 @@ class MainActivity : ComponentActivity() {
             games.map { Entry(it.uri.toString(), it.name, nup = it) } +
                 apps.filter { it.packageName in selectedApps }.map { Entry(it.packageName, it.name, pkg = it.packageName) }
         }
+        LaunchedEffect(entries, titleMap, coverMap) {
+            val catalog = JSONArray()
+            entries.forEach { entry ->
+                catalog.put(JSONObject()
+                    .put("key", entry.key)
+                    .put("name", titleMap[entry.key] ?: entry.name)
+                    .put("pkg", entry.pkg ?: "")
+                    .put("uri", entry.nup?.uri?.toString() ?: "")
+                    .put("fileName", entry.nup?.fileName ?: "")
+                )
+            }
+            prefs.edit().putString("widget_catalog", catalog.toString()).apply()
+            SwitchCartridgeWidget.updateAll(applicationContext)
+        }
+
         val visibleEntries = remember(entries, libraryFilter, favoriteKeys, groupMap) {
             entries.filter {
                 when (libraryFilter) {
