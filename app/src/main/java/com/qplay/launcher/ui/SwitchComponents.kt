@@ -14,6 +14,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -263,12 +264,22 @@ fun SwitchTileFrame(
         initialValue = 0.55f, targetValue = 1f, label = "glow",
         animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse)
     )
-    val scale by animateFloatAsState(if (focused) 1.06f else 1f, tween(120), label = "tile-scale")
+    val scale by animateFloatAsState(
+        if (focused) 1.075f else 1f,
+        spring(dampingRatio = 0.72f, stiffness = 520f),
+        label = "tile-scale"
+    )
+    val lift by animateDpAsState(
+        if (focused) (-7).dp else 0.dp,
+        spring(dampingRatio = 0.78f, stiffness = 520f),
+        label = "tile-lift"
+    )
     val border = size * 0.028f
     Box(
         modifier
             .size(size)
             .zIndex(if (focused) 1f else 0f)
+            .offset(y = lift)
             .scale(scale)
             .shadow(if (focused) 10.dp else 3.dp, RoundedCornerShape(2.dp))
             .background(SwitchColors.Card)
@@ -404,7 +415,8 @@ fun SwitchBottomBar(
     val controllerConnected = rememberHasGameController()
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         if (controllerConnected) {
-            // Indicador do controle só aparece quando um gamepad/joystick físico está conectado.
+            // Centraliza o indicador para deixar livre o canto inferior esquerdo da biblioteca.
+            Spacer(Modifier.weight(1f))
             Column(verticalArrangement = Arrangement.spacedBy(unit * 0.006f)) {
                 repeat(4) { i ->
                     Box(
@@ -416,8 +428,10 @@ fun SwitchBottomBar(
             }
             Spacer(Modifier.width(unit * 0.012f))
             Icon(Icons.Rounded.SportsEsports, "Controle conectado", tint = contentColor, modifier = Modifier.size(unit * 0.075f))
+            Spacer(Modifier.weight(1f))
+        } else {
+            Spacer(Modifier.weight(1f))
         }
-        Spacer(Modifier.weight(1f))
         hints.forEachIndexed { index, hint ->
             if (index > 0) Spacer(Modifier.width(unit * 0.05f))
             ButtonBadge(hint.key, unit * 0.045f, badgeBg, badgeFg)
