@@ -165,6 +165,8 @@ private const val DOCK_DIAMETER = 0.119f
 private const val MIN_SLOTS = 8
 
 class MainActivity : ComponentActivity() {
+    private var widgetLaunchKey by mutableStateOf<String?>(null)
+
     companion object {
         // A introdução só deve tocar uma vez por processo; voltar do jogo não é uma nova abertura.
         private var startupIntroShownInProcess = false
@@ -176,6 +178,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        widgetLaunchKey = intent.getStringExtra("widget_game_key")
         applyImmersive()
         window.navigationBarColor = android.graphics.Color.rgb(235, 235, 235)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -206,6 +209,12 @@ class MainActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) applyImmersive()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        widgetLaunchKey = intent.getStringExtra("widget_game_key")
     }
 
     override fun onDestroy() {
@@ -971,6 +980,16 @@ class MainActivity : ComponentActivity() {
             } else {
                 pendingGameLaunch = launch
                 showGameLoading = true
+            }
+        }
+
+        // Um toque no cartucho da tela inicial do Android reutiliza o fluxo normal de abertura do Switch.
+        LaunchedEffect(widgetLaunchKey, entries) {
+            val requestedKey = widgetLaunchKey ?: return@LaunchedEffect
+            val selectedEntry = entries.firstOrNull { it.key == requestedKey }
+            if (selectedEntry != null) {
+                widgetLaunchKey = null
+                openGameWithLoading(selectedEntry)
             }
         }
 
