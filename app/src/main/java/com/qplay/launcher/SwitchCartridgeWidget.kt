@@ -15,11 +15,13 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -163,61 +165,167 @@ class SwitchWidgetConfigActivity : Activity() {
         setResult(RESULT_CANCELED)
         if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID) { finish(); return }
 
+        window.statusBarColor = 0xFF101014.toInt()
+        window.navigationBarColor = 0xFF101014.toInt()
+        window.decorView.systemUiVisibility = 0
+
         val prefs = getSharedPreferences(WIDGET_PREFS, MODE_PRIVATE)
         val catalog = runCatching { JSONArray(prefs.getString("widget_catalog", "[]")) }.getOrDefault(JSONArray())
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(20), dp(22), dp(20))
-            setBackgroundColor(0xFFF2F2F2.toInt())
+            setPadding(dp(20), dp(22), dp(20), dp(14))
+            setBackgroundColor(0xFF101014.toInt())
         }
+
+        val brand = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        brand.addView(ImageView(this).apply {
+            setImageResource(R.drawable.switch_cartridge_logo)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }, LinearLayout.LayoutParams(dp(42), dp(42)))
+        val brandText = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, 0, 0)
+            addView(TextView(this@SwitchWidgetConfigActivity).apply {
+                text = "SWITCH"
+                textSize = 12f
+                letterSpacing = 0.22f
+                setTextColor(0xFFFF4B55.toInt())
+                typeface = Typeface.DEFAULT_BOLD
+            })
+            addView(TextView(this@SwitchWidgetConfigActivity).apply {
+                text = "BIBLIOTECA DE JOGOS"
+                textSize = 11f
+                letterSpacing = 0.12f
+                setTextColor(0xFF8E8E98.toInt())
+                typeface = Typeface.DEFAULT_BOLD
+            })
+        }
+        brand.addView(brandText)
+        root.addView(brand)
+
         root.addView(TextView(this).apply {
-            text = "Escolha o jogo do cartucho"
-            textSize = 22f
-            setTextColor(0xFF151515.toInt())
-            typeface = Typeface.DEFAULT_BOLD
+            text = "Escolha seu jogo"
+            textSize = 27f
+            setTextColor(0xFFFFFFFF.toInt())
+            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+            setPadding(0, dp(25), 0, dp(4))
         })
         root.addView(TextView(this).apply {
-            text = "Cada cartucho fica como um widget independente na tela inicial."
+            text = "Selecione um título para colocar no cartucho da tela inicial."
             textSize = 14f
-            setTextColor(0xFF555555.toInt())
-            setPadding(0, dp(6), 0, dp(14))
+            setTextColor(0xFF9B9BA5.toInt())
+            setPadding(0, 0, 0, dp(18))
         })
-        val scroll = ScrollView(this)
-        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        val count = (0 until catalog.length()).count { catalog.optJSONObject(it)?.optString("key").orEmpty().isNotBlank() }
+        root.addView(TextView(this).apply {
+            text = "$count JOGOS DISPONÍVEIS"
+            textSize = 10f
+            letterSpacing = 0.14f
+            setTextColor(0xFFFF5962.toInt())
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(2), 0, 0, dp(10))
+        })
+
+        val scroll = ScrollView(this).apply { isFillViewport = false }
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            isFocusable = false
+        }
         for (i in 0 until catalog.length()) {
             val item = catalog.optJSONObject(i) ?: continue
             val key = item.optString("key")
             val name = item.optString("name").ifBlank { "Jogo" }
             if (key.isBlank()) continue
-            val button = Button(this).apply {
+
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(10), dp(9), dp(14), dp(9))
+                background = cardBackground(false)
+                isFocusable = true
+                isFocusableInTouchMode = true
+                isClickable = true
+                contentDescription = "Selecionar $name"
+            }
+            val cover = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                setBackgroundColor(0xFF292930.toInt())
+                clipToOutline = true
+                val bitmap = CartridgeArtwork.loadCover(this@SwitchWidgetConfigActivity, key)
+                if (bitmap != null) setImageBitmap(bitmap)
+            }
+            card.addView(cover, LinearLayout.LayoutParams(dp(66), dp(82)))
+            val labels = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), 0, dp(8), 0)
+            }
+            labels.addView(TextView(this).apply {
                 text = name
                 textSize = 16f
-                isAllCaps = false
-                setTextColor(0xFF171717.toInt())
-                setOnClickListener {
-                    prefs.edit().putString("widget_game_$widgetId", key).apply()
-                    SwitchCartridgeWidget.updateOne(this@SwitchWidgetConfigActivity, AppWidgetManager.getInstance(this@SwitchWidgetConfigActivity), widgetId)
-                    val result = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
-                    setResult(RESULT_OK, result)
-                    finish()
-                }
+                maxLines = 2
+                setTextColor(0xFFF7F7F9.toInt())
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            })
+            labels.addView(TextView(this).apply {
+                text = "JOGO  •  ADICIONAR AO CARTUCHO"
+                textSize = 9f
+                letterSpacing = 0.06f
+                setTextColor(0xFF8D8D98.toInt())
+                setPadding(0, dp(6), 0, 0)
+            })
+            card.addView(labels, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+            card.setOnFocusChangeListener { view, focused ->
+                view.background = cardBackground(focused)
             }
-            list.addView(button, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)).apply {
-                bottomMargin = dp(7)
+            card.setOnClickListener {
+                prefs.edit().putString("widget_game_$widgetId", key).apply()
+                SwitchCartridgeWidget.updateOne(
+                    this@SwitchWidgetConfigActivity,
+                    AppWidgetManager.getInstance(this@SwitchWidgetConfigActivity),
+                    widgetId
+                )
+                setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
+                finish()
+            }
+            list.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(104)).apply {
+                bottomMargin = dp(9)
             })
         }
+
         if (list.childCount == 0) {
             list.addView(TextView(this).apply {
-                text = "Nenhum jogo na biblioteca. Abra o Switch, adicione jogos à tela inicial e tente novamente."
-                textSize = 16f
-                setTextColor(0xFF444444.toInt())
-                setPadding(0, dp(18), 0, dp(18))
+                text = "Nenhum jogo encontrado. Abra o Switch e atualize sua biblioteca antes de adicionar um cartucho."
+                textSize = 15f
+                setTextColor(0xFFB7B7C0.toInt())
+                setPadding(dp(4), dp(18), dp(4), dp(18))
             })
         }
         scroll.addView(list)
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(TextView(this).apply {
+            text = "A  SELECIONAR     B  VOLTAR"
+            textSize = 10f
+            letterSpacing = 0.08f
+            setTextColor(0xFF777781.toInt())
+            gravity = Gravity.CENTER
+            setPadding(0, dp(12), 0, dp(2))
+        })
         setContentView(root)
+        if (list.childCount > 0) list.getChildAt(0).requestFocus()
     }
+
+    private fun cardBackground(focused: Boolean): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(if (focused) 0xFF302024.toInt() else 0xFF1D1D24.toInt())
+            cornerRadius = dp(13).toFloat()
+            setStroke(dp(if (focused) 2 else 1), if (focused) 0xFFE60012.toInt() else 0xFF34343D.toInt())
+        }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 }

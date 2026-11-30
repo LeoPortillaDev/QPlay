@@ -708,7 +708,7 @@ class MainActivity : ComponentActivity() {
         var apps by remember { mutableStateOf<List<InstalledApp>>(emptyList()) }
         var peanuts by remember { mutableStateOf<String?>(null) }
         var screen by remember { mutableStateOf(Screen.Home) }
-        var showStartupIntro by remember { mutableStateOf(!startupIntroShownInProcess) }
+        var showStartupIntro by remember { mutableStateOf(!startupIntroShownInProcess && widgetLaunchKey == null) }
         var showGameLoading by remember { mutableStateOf(false) }
         var pendingGameLaunch by remember { mutableStateOf<(() -> Unit)?>(null) }
         var scanning by remember { mutableStateOf(false) }
@@ -1271,13 +1271,18 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-            androidx.compose.animation.AnimatedVisibility(
-                visible = showGameLoading || showStartupIntro,
-                enter = androidx.compose.animation.fadeIn(animationSpec = tween(500)),
-                exit = androidx.compose.animation.fadeOut(animationSpec = tween(600))
-            ) {
-                // Inicialização: animação vermelha completa. Entrada no jogo: tela preta animada.
-                if (showGameLoading) GameLoadingScreen() else StartupIntroScreen()
+            if (widgetLaunchKey != null) {
+                // Ao abrir pelo widget, cobre a Activity imediatamente: a biblioteca/intro nunca aparece.
+                GameLoadingScreen()
+            } else {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showGameLoading || showStartupIntro,
+                    enter = androidx.compose.animation.fadeIn(animationSpec = tween(500)),
+                    exit = androidx.compose.animation.fadeOut(animationSpec = tween(600))
+                ) {
+                    // Inicialização: animação vermelha completa. Entrada no jogo: tela preta animada.
+                    if (showGameLoading) GameLoadingScreen() else StartupIntroScreen()
+                }
             }
         }
         }
