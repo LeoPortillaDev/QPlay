@@ -28,8 +28,10 @@ class CartridgeWidgetProvider : AppWidgetProvider() {
         fun updateWidget(context: Context, manager: AppWidgetManager, widgetId: Int) {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val key = prefs.getString("widget_game_key_$widgetId", null)
-            val title = prefs.getString("widget_game_title_$widgetId", "Escolher jogo") ?: "Escolher jogo"
-            val cover = prefs.getString("widget_game_cover_$widgetId", null)
+            val savedTitle = prefs.getString("widget_game_title_$widgetId", "Escolher jogo") ?: "Escolher jogo"
+            val title = if (key.isNullOrBlank()) savedTitle else prefs.getString("edit_name_$key", savedTitle) ?: savedTitle
+            val savedCover = prefs.getString("widget_game_cover_$widgetId", null)
+            val cover = if (key.isNullOrBlank()) savedCover else prefs.getString("cover_$key", savedCover) ?: savedCover
             val views = RemoteViews(context.packageName, R.layout.widget_cartridge)
 
             views.setTextViewText(R.id.cartridge_header, "NINTENDO\nSWITCH")
