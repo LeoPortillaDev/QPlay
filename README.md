@@ -1,40 +1,71 @@
-# Switch — Android prototype 0.1
+# Switch — launcher de jogos para Android
 
-Aplicativo Android independente, inspirado na navegação de consoles, com foco inicial em celular e tablet Android em modo paisagem.
+**Uma biblioteca de jogos com navegação inspirada em consoles.**
 
-## Interface estilo Switch
-Tela inicial no estilo do Switch (avatar, relógio/Wi-Fi/bateria, fileira de jogos com borda ciano, 6 botões redondos, rodapé com dicas de botões). Configurações, Personalizar jogo, Buscar capa e Aplicativos são páginas em tela cheia (sem Dialog). Veja `LEIA-ME-PARA-IA.md` para o mapa do código e as regras ao editar.
+Switch é um launcher Android desenvolvido para organizar e iniciar jogos em uma interface de sala, com foco em controles físicos, telas grandes e uso em modo paisagem.
 
-## O que esta versão contém
-- Interface inicial em Jetpack Compose.
-- Biblioteca com jogos demonstrativos.
-- Tela de detalhes, configurações e menu rápido demonstrativo.
-- Projeto preparado para compilar APK Debug pelo GitHub Actions.
+## Destaques
 
-## Ainda não implementado
-- Descoberta/importação real de atalhos do Peanuts ou de outros aplicativos.
-- Inicialização real dos jogos por atalhos.
-- Captura global do botão Home de controles enquanto outro app está em primeiro plano.
-- Encerramento de aplicativos de terceiros e confirmação de término de processos.
-- Suporte validado a controles Xbox, PlayStation e Nintendo em todos os dispositivos.
+- **Biblioteca visual:** capas, ícones, favoritos, coleções e personalização dos jogos.
+- **Capas personalizadas:** busca de capas e escolha manual de imagens do dispositivo.
+- **Emuladores por jogo:** seleção automática ou manual de aplicativos compatíveis com arquivos `.NSP` e `.XCI`.
+- **Arquivos `.NUP`:** opções dedicadas para aplicativos integrados, incluindo Peanuts e Banana Native, conforme a versão instalada.
+- **Jogos Android nativos:** abertura pelo próprio aplicativo, sem exibir opções de emulador.
+- **Controles físicos:** navegação por direcional e botões, com feedback visual de foco.
+- **Experiência em tela grande:** interface em paisagem e suporte pensado para uso com Android/DeX.
+- **Atualizações:** verificação de novas versões publicadas no GitHub Releases, com instalação confirmada pelo Android.
 
-O botão de fechar nesta versão é apenas demonstrativo. O Android não permite que um aplicativo comum force universalmente o encerramento de outro aplicativo. A integração real será desenvolvida e testada separadamente.
+> A compatibilidade de cada jogo depende do aplicativo/emulador instalado, da versão dele e do suporte que oferece ao formato do arquivo.
 
-## Compilação pelo GitHub
-1. Envie o conteúdo desta pasta para a raiz do repositório `LeoPortillaDev/QPlay` na branch `main`.
-2. Abra a aba **Actions** do repositório.
-3. Se necessário, habilite GitHub Actions.
-4. O workflow **Switch Android APK** será executado a cada push na `main`, ou poderá ser iniciado manualmente.
-5. Ao terminar, abra a execução e baixe o artefato `Switch-debug-...`.
+## Instalação
 
-## Configuração técnica
-- Android Gradle Plugin: 8.7.3
-- Gradle: 8.9 (instalado no runner do GitHub Actions)
-- Kotlin: 2.0.21
-- Java: 17
-- compileSdk: 35
-- minSdk: 26
-- applicationId: `com.qplay.launcher`
+1. Abra a seção **Releases** deste repositório.
+2. Baixe o APK da versão desejada.
+3. Abra o arquivo no Android e confirme a instalação.
+4. Para atualizar, use a opção de atualização nas configurações do Switch ou instale o APK assinado por cima da versão existente.
 
-## Importante
-Esta é uma versão inicial de desenvolvimento. O workflow gera um APK Debug para testes, não um APK/AAB assinado para publicação na Google Play. Antes de publicar, será necessário implementar e validar as integrações reais, testar em dispositivos e configurar assinatura de release.
+O APK oficial é assinado com a mesma chave de release entre versões. Não desinstale o aplicativo para atualizar; se o Android indicar conflito de assinatura, interrompa a instalação e informe o problema.
+
+## Requisitos
+
+- Android 8.0 (API 26) ou superior.
+- Permissão para instalar atualizações quando o instalador do Android solicitar.
+- Os emuladores e aplicativos de jogos devem ser instalados separadamente pelo usuário.
+
+## Desenvolvimento
+
+| Componente | Tecnologia |
+|---|---|
+| Linguagem | Kotlin |
+| Interface | Jetpack Compose |
+| Build | Gradle 8.9 |
+| Java | 17 |
+| Android compile SDK | 35 |
+| Identificador | `com.qplay.launcher` |
+
+### Compilar localmente
+
+Na raiz do projeto:
+
+```bash
+gradle --no-daemon assembleDebug
+```
+
+Para gerar um APK Release assinado, configure os segredos de assinatura do repositório e utilize o workflow **QPlay Publicar atualização** por meio de uma tag no formato `vX.Y.Z`.
+
+## Segurança e assinatura
+
+A chave privada e as senhas de assinatura não ficam no código-fonte. O GitHub Actions recebe esses dados por meio de **GitHub Actions Secrets** e assina o APK durante a compilação.
+
+## Suporte
+
+Ao relatar um problema, informe:
+- versão do Switch;
+- versão do Android e dispositivo;
+- formato do jogo (`.NSP`, `.XCI`, `.NUP` ou Android nativo);
+- nome e versão do emulador/app escolhido;
+- passos para reproduzir o problema.
+
+---
+
+*Projeto independente. Switch é uma interface de biblioteca/launcher; os jogos e emuladores são fornecidos e licenciados separadamente por seus respectivos desenvolvedores.*
