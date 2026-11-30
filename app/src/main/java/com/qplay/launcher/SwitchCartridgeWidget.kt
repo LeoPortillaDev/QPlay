@@ -59,9 +59,9 @@ class SwitchCartridgeWidget : AppWidgetProvider() {
                 val title = game?.optString("name").orEmpty().ifBlank { "Jogo" }
                 val cover = CartridgeArtwork.loadCover(context, key)
                 views.setImageViewBitmap(R.id.cartridge_image, CartridgeArtwork.render(context, title, cover))
-                val tap = Intent(context, SwitchWidgetLaunchActivity::class.java).apply {
-                    putExtra(EXTRA_GAME_KEY, key)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                val tap = Intent(context, MainActivity::class.java).apply {
+                    putExtra("widget_game_key", key)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 }
                 val pending = PendingIntent.getActivity(
                     context, widgetId, tap,
