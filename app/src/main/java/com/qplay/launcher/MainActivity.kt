@@ -986,7 +986,8 @@ class MainActivity : ComponentActivity() {
         }
 
         // Um toque no cartucho da tela inicial do Android reutiliza o fluxo normal de abertura do Switch.
-        LaunchedEffect(widgetLaunchKey, entries) {
+        LaunchedEffect(widgetLaunchKey, entries, showStartupIntro) {
+            if (showStartupIntro) return@LaunchedEffect
             val requestedKey = widgetLaunchKey ?: return@LaunchedEffect
             val selectedEntry = entries.firstOrNull { it.key == requestedKey }
             if (selectedEntry != null) {
