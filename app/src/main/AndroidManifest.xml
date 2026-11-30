@@ -49,6 +49,7 @@
         <activity
             android:name=".SwitchWidgetLaunchActivity"
             android:exported="false"
+            android:screenOrientation="sensorLandscape"
             android:theme="@style/WidgetLaunchTheme" />
         <receiver
             android:name=".SwitchCartridgeWidget"

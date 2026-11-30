@@ -7,11 +7,11 @@
         <item name="android:navigationBarColor">#EBEBEB</item>
         <item name="android:windowActionModeOverlay">true</item>
     </style>
-    <style name="WidgetLaunchTheme" parent="@android:style/Theme.Translucent.NoTitleBar">
-        <item name="android:windowBackground">@android:color/transparent</item>
-        <item name="android:windowIsTranslucent">true</item>
+    <style name="WidgetLaunchTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#FF0D0D0D</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowDisablePreview">true</item>
         <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowActionModeOverlay">true</item>
     </style>
 </resources>

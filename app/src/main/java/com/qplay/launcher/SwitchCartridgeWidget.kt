@@ -61,9 +61,9 @@ class SwitchCartridgeWidget : AppWidgetProvider() {
                 val title = game?.optString("name").orEmpty().ifBlank { "Jogo" }
                 val cover = CartridgeArtwork.loadCover(context, key)
                 views.setImageViewBitmap(R.id.cartridge_image, CartridgeArtwork.render(context, title, cover))
-                val tap = Intent(context, MainActivity::class.java).apply {
-                    putExtra("widget_game_key", key)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                val tap = Intent(context, SwitchWidgetLaunchActivity::class.java).apply {
+                    putExtra(EXTRA_GAME_KEY, key)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
                 }
                 val pending = PendingIntent.getActivity(
                     context, widgetId, tap,
@@ -339,6 +339,18 @@ class SwitchWidgetLaunchActivity : Activity() {
         val item = (0 until catalog.length()).mapNotNull { catalog.optJSONObject(it) }
             .firstOrNull { it.optString("key") == key }
         if (item == null) { finish(); return }
+
+        // O widget abre este lançador mínimo, nunca a MainActivity do QPlay.
+        // O overlay preto do serviço entra antes de iniciar o emulador, evitando o flash da biblioteca.
+        window.decorView.systemUiVisibility = (
+            android.view.View.SYSTEM_UI_FLAG_FULLSCREEN or
+                android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            )
+        GameMenuAccessibilityService.instance?.showGameLaunchCover()
 
         val pkg = item.optString("pkg")
         val uriText = item.optString("uri")
