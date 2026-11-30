@@ -269,7 +269,7 @@ class SwitchWidgetLaunchActivity : Activity() {
                 }
                 packageManager.getActivityInfo(component, 0)
                 val open = Intent(Intent.ACTION_VIEW).apply {
-                    component = component
+                    this.component = component
                     setDataAndType(uri, mime)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
