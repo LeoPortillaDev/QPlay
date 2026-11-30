@@ -104,25 +104,17 @@ private object CartridgeArtwork {
         p.color = 0xFFE60012.toInt()
         canvas.drawRoundRect(header, 16f, 16f, p)
 
-        // Símbolo Joy-Con simplificado, mantendo a leitura da marca no tamanho de widget.
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = 9f
-        p.color = android.graphics.Color.WHITE
-        canvas.drawRoundRect(RectF(66f, 75f, 113f, 151f), 17f, 17f, p)
-        p.style = Paint.Style.FILL
-        canvas.drawCircle(88f, 95f, 7f, p)
-        canvas.drawRoundRect(RectF(119f, 75f, 164f, 151f), 13f, 13f, p)
-        p.color = 0xFFE60012.toInt()
-        canvas.drawCircle(142f, 113f, 7f, p)
-
+        // Logo enviado para a identidade do cartucho.
+        val logo = BitmapFactory.decodeResource(context.resources, R.drawable.switch_cartridge_logo)
+        if (logo != null) canvas.drawBitmap(logo, null, Rect(58, 62, 158, 162), p)
         p.color = android.graphics.Color.WHITE
         p.textAlign = Paint.Align.LEFT
         p.typeface = Typeface.create("sans-serif", Typeface.BOLD)
-        p.textSize = 24f
-        canvas.drawText("N I N T E N D O", 180f, 104f, p)
+        p.textSize = 23f
+        canvas.drawText("NINTENDO", 174f, 103f, p)
         p.typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
-        p.textSize = 48f
-        canvas.drawText("SWITCH", 180f, 151f, p)
+        p.textSize = 43f
+        canvas.drawText("SWITCH", 174f, 151f, p)
 
         val art = RectF(43f, 196f, WIDTH - 43f, 574f)
         p.color = 0xFF111111.toInt()

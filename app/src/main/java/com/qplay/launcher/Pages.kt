@@ -117,6 +117,8 @@ fun SettingsPage(
     onRefresh: () -> Unit,
     libraryFilter: String,
     onFilter: (String) -> Unit,
+    hiddenGames: List<Pair<String, String>>,
+    onRestoreHidden: (String) -> Unit,
     onClearCatalog: () -> Unit,
     emulatorOptions: List<EmulatorOption>,
     defaultEmulator: String,
@@ -229,6 +231,17 @@ fun SettingsPage(
                         Row(horizontalArrangement = Arrangement.spacedBy(u * 0.02f)) {
                             listOf("Todos", "Favoritos", "Grupos").forEach { f ->
                                 SwitchButton(f, { onFilter(f) }, primary = libraryFilter == f)
+                            }
+                        }
+                        Text("Jogos ocultos", color = SwitchColors.Muted, fontSize = body)
+                        if (hiddenGames.isEmpty()) {
+                            Text("Nenhum jogo oculto.", color = SwitchColors.Muted, fontSize = (u.value * 0.026f).sp)
+                        } else {
+                            hiddenGames.forEach { (key, name) ->
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(u * 0.02f)) {
+                                    Text(name, color = SwitchColors.Ink, fontSize = (u.value * 0.027f).sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                    SwitchButton("Restaurar", { onRestoreHidden(key) }, icon = Icons.Rounded.Refresh)
+                                }
                             }
                         }
                     }
@@ -378,6 +391,7 @@ fun EditPage(
     onSearchCover: () -> Unit,
     onGallery: () -> Unit,
     onRemoveCover: () -> Unit,
+    onHideGame: () -> Unit,
     onSave: () -> Unit,
     onCancel: () -> Unit
 ) {
@@ -388,6 +402,7 @@ fun EditPage(
         add("Grupo / coleção")
         if (!isAndroidNative) add("Emulador")
         add("Favoritos")
+        add("Ocultar jogo")
         add("Capa do jogo")
     }
     val firstSection = remember { FocusRequester() }
@@ -479,6 +494,10 @@ fun EditPage(
                                 Icons.Rounded.Favorite,
                                 { onFavorite(!favorite) }, u, accent = favorite
                             )
+                        }
+                        "Ocultar jogo" -> {
+                            Text("O jogo sai da biblioteca principal, mas seus arquivos, capa e configurações continuam salvos.", color = SwitchColors.Muted, fontSize = (u.value * 0.026f).sp)
+                            CompactEditAction("Ocultar da biblioteca", Icons.Rounded.Delete, onHideGame, u, danger = true)
                         }
                         "Capa do jogo" -> {
                             Row(

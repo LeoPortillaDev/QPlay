@@ -717,6 +717,7 @@ class MainActivity : ComponentActivity() {
         var scanMessage by remember { mutableStateOf("Escolha a pasta onde estão seus jogos (.nup, .nsp ou .xci)") }
         var displayName by remember { mutableStateOf(prefs.getString("display_name", "") ?: "") }
         var favoriteKeys by remember { mutableStateOf(prefs.getStringSet("favorites", emptySet()).orEmpty()) }
+        var hiddenKeys by remember { mutableStateOf(prefs.getStringSet("hidden_games", emptySet()).orEmpty()) }
         var groupMap by remember { mutableStateOf(stringMap(prefs, "group_")) }
         var titleMap by remember { mutableStateOf(stringMap(prefs, "edit_name_")) }
         var coverMap by remember { mutableStateOf(stringMap(prefs, "cover_")) }
@@ -935,11 +936,11 @@ class MainActivity : ComponentActivity() {
             SwitchCartridgeWidget.updateAll(applicationContext)
         }
 
-        val visibleEntries = remember(entries, libraryFilter, favoriteKeys, groupMap) {
-            entries.filter {
-                when (libraryFilter) {
-                    "Favoritos" -> it.key in favoriteKeys
-                    "Grupos" -> !groupMap[it.key].isNullOrBlank()
+        val visibleEntries = remember(entries, libraryFilter, favoriteKeys, groupMap, hiddenKeys) {
+            entries.filter { entry ->
+                entry.key !in hiddenKeys && when (libraryFilter) {
+                    "Favoritos" -> entry.key in favoriteKeys
+                    "Grupos" -> !groupMap[entry.key].isNullOrBlank()
                     else -> true
                 }
             }
@@ -1088,6 +1089,11 @@ class MainActivity : ComponentActivity() {
                     onRefresh = refresh,
                     libraryFilter = libraryFilter,
                     onFilter = { libraryFilter = it },
+                    hiddenGames = entries.filter { it.key in hiddenKeys }.map { it.key to (titleMap[it.key] ?: it.name) },
+                    onRestoreHidden = { key ->
+                        hiddenKeys = hiddenKeys - key
+                        prefs.edit().putStringSet("hidden_games", hiddenKeys).apply()
+                    },
                     onClearCatalog = { CoverCatalog.clearCache(applicationContext); toast("Cache do catálogo limpo") },
                     emulatorOptions = emulatorOptions,
                     defaultEmulator = defaultEmulator,
@@ -1206,6 +1212,12 @@ class MainActivity : ComponentActivity() {
                             onRemoveCover = {
                                 coverMap = coverMap - e.key
                                 prefs.edit().remove("cover_" + e.key).apply()
+                            },
+                            onHideGame = {
+                                hiddenKeys = hiddenKeys + e.key
+                                prefs.edit().putStringSet("hidden_games", hiddenKeys).apply()
+                                screen = Screen.Home
+                                toast("Jogo ocultado. Para restaurar, vá em Configurações > Biblioteca > Jogos ocultos.")
                             },
                             onSave = {
                                 val newTitle = draftTitle.ifBlank { e.name }
