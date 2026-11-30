@@ -814,6 +814,7 @@ class MainActivity : ComponentActivity() {
                     contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     coverMap = coverMap + (target.key to uri.toString())
                     prefs.edit().putString("cover_" + target.key, uri.toString()).apply()
+                    CartridgeWidgetProvider.refreshAll(this@MainActivity)
                 } catch (_: Exception) {
                     toast("Não foi possível guardar esta imagem.")
                 }
@@ -864,6 +865,7 @@ class MainActivity : ComponentActivity() {
                             if (prefs.getString("cover_$key", null).isNullOrBlank()) {
                                 coverMap = coverMap + (key to saved.toString())
                                 prefs.edit().putString("cover_$key", saved.toString()).apply()
+                                CartridgeWidgetProvider.refreshAll(this@MainActivity)
                             } else {
                                 saved.path?.let { File(it).delete() }
                             }
