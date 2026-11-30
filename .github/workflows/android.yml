@@ -2,7 +2,7 @@ name: QPlay Android APK Assinado
 
 on:
   push:
-    branches: [main, feature/nup-emulator-picker-app-icons]
+    branches: [main, feature/nup-emulator-picker-app-icons, feature/android-cartridge-widgets]
   workflow_dispatch:
 
 concurrency:
