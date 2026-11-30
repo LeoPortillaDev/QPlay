@@ -37,7 +37,6 @@ jobs:
 
       - name: Compilar APK Release
         env:
-          VERSION_CODE: ${{ github.run_id }}
           VERSION_NAME: ${{ github.ref_name }}
           QPLAY_STORE_PASSWORD: ${{ secrets.QPLAY_STORE_PASSWORD }}
           QPLAY_KEY_ALIAS: ${{ secrets.QPLAY_KEY_ALIAS }}
@@ -46,11 +45,16 @@ jobs:
           if [ -z "$QPLAY_STORE_PASSWORD" ] || [ -z "$QPLAY_KEY_ALIAS" ] || [ -z "$QPLAY_KEY_PASSWORD" ]; then
             echo "Secrets de assinatura incompletos" && exit 1
           fi
+          # Código monotônico e válido no Android; nunca usar github.run_id (64 bits).
+          VERSION_CODE=$((2000000000 + GITHUB_RUN_NUMBER))
+          export VERSION_CODE
           gradle --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "Switch-${VERSION_NAME#v}.apk"
 
       - name: Publicar APK no GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          name: QPlay ${{ github.ref_name }}
-          generate_release_notes: true
-          files: app/build/outputs/apk/release/app-release.apk
+          name: Switch ${{ github.ref_name }}
+          body_path: CHANGELOG.md
+          files: Switch-*.apk
+          fail_on_unmatched_files: true
