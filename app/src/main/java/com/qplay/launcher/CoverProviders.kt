@@ -45,13 +45,27 @@ object CoverProviders {
 
     private fun fetchText(url: String): String {
         val connection = URL(url).openConnection() as HttpURLConnection
-        connection.connectTimeout = 15000
-        connection.readTimeout = 45000
-        connection.setRequestProperty("User-Agent", "QPlay-Android")
+        connection.connectTimeout = 20000
+        connection.readTimeout = 60000
+        connection.instanceFollowRedirects = true
+        connection.requestMethod = "GET"
+        connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
+        connection.setRequestProperty("Accept", "text/plain,text/*;q=0.9,*/*;q=0.8")
+        connection.setRequestProperty("Accept-Language", "en-US,en;q=0.9,pt-BR;q=0.8")
+        connection.setRequestProperty("Cache-Control", "no-cache")
         try {
             val code = connection.responseCode
-            if (code !in 200..299) throw IllegalStateException("HTTP $code")
-            return connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            if (code !in 200..299) {
+                val detail = runCatching { connection.errorStream?.bufferedReader()?.use { it.readText() } }.getOrNull().orEmpty().take(180)
+                throw IllegalStateException("HTTP $code ao acessar GameTDB (${connection.url.host})" + if (detail.isNotBlank()) ": $detail" else "")
+            }
+            val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            if (body.isBlank()) throw IllegalStateException("GameTDB retornou catálogo vazio (${connection.url.host})")
+            if (!body.contains("=")) throw IllegalStateException("Resposta inesperada do catálogo GameTDB (${connection.url.host})")
+            return body
+        } catch (error: Exception) {
+            if (error is IllegalStateException) throw error
+            throw IllegalStateException("Não foi possível conectar a " + URL(url).host + ": " + error.javaClass.simpleName + ": " + (error.message ?: "sem detalhes"), error)
         } finally {
             connection.disconnect()
         }
