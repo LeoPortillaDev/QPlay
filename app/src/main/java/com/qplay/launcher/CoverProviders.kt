@@ -131,7 +131,7 @@ object CoverProviders {
                                     val id = gameId.trim().uppercase(Locale.ROOT)
                                     val title = englishTitle.trim().ifBlank { gameName.trim() }
                                     if (id.length in 5..16 && title.isNotBlank()) {
-                                        output.append(id).append(" = ").append(title.replace('\\n', ' ')).append('\\n')
+                                        output.append(id).append(" = ").append(title.replace(Regex("\\\\s+"), " ")).append('\n')
                                     }
                                     inGame = false
                                 }
