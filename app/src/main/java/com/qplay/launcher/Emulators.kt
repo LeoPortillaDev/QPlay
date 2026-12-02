@@ -1,11 +1,17 @@
 package com.qplay.launcher
 
 /**
- * Registro dos emuladores de Switch que o QPlay sabe abrir (.nsp/.xci).
- * Para suportar um novo emulador basta acrescentar uma linha em [switchEmulators].
- * O QPlay só chama a Activity do emulador por Intent; não copia nem exige modificar o emulador.
+ * Emulador conhecido pelo QPlay. Alguns sistemas usam VIEW com URI; Dolphin usa
+ * MAIN + AutoStartFile, pois sua Activity de emulação não é exportada.
  */
-data class SwitchEmulator(val label: String, val pkg: String, val activity: String)
+data class SwitchEmulator(
+    val label: String,
+    val pkg: String,
+    val activity: String,
+    val launchAction: String = "android.intent.action.VIEW",
+    val extraName: String? = null,
+    val supportedExtensions: Set<String> = setOf("nsp", "xci")
+)
 
 val switchEmulators = listOf(
     SwitchEmulator("Lemon", "dev.lemon.lemon_emulator", "dev.lemon.lemon_emu.activities.EmulationActivity"),
@@ -22,10 +28,28 @@ val switchEmulators = listOf(
     SwitchEmulator("Yuzu", "org.yuzu.yuzu_emu", "org.yuzu.yuzu_emu.activities.EmulationActivity"),
     SwitchEmulator("Yuzu EA", "org.yuzu.yuzu_emu.ea", "org.yuzu.yuzu_emu.activities.EmulationActivity"),
     SwitchEmulator("Skyline", "skyline.emu", "emu.skyline.EmulationActivity"),
-    SwitchEmulator("Ziunx", "org.Ziunx.Ziunx_emu.ea", "org.yuzu.yuzu_emu.activities.EmulationActivity")
+    SwitchEmulator("Ziunx", "org.Ziunx.Ziunx_emu.ea", "org.yuzu.yuzu_emu.activities.EmulationActivity"),
+
+    // Wii U: Fractal is a Cemu fork with its own application ID.
+    SwitchEmulator(
+        "Fractal (Wii U)", "dev.dfd.fractal", "dev.dfd.fractal.emulation.EmulationActivity",
+        supportedExtensions = setOf("wua", "wuhb", "wud", "wux", "rpx", "elf", "iso")
+    ),
+    SwitchEmulator(
+        "Cemu (Wii U)", "info.cemu.cemu", "info.cemu.cemu.emulation.EmulationActivity",
+        supportedExtensions = setOf("wua", "wuhb", "wud", "wux", "rpx", "elf", "iso")
+    ),
+
+    // GameCube / Wii: Dolphin opens games through its exported main activity.
+    SwitchEmulator(
+        "Dolphin (GameCube / Wii)", "org.dolphinemu.dolphinemu",
+        "org.dolphinemu.dolphinemu.ui.main.MainActivity",
+        launchAction = "android.intent.action.MAIN",
+        extraName = "AutoStartFile",
+        supportedExtensions = setOf("gcm", "gcz", "rvz", "wbfs", "ciso", "wia", "wad", "dol", "tgc", "dff", "iso")
+    )
 )
 
 val SwitchEmulator.id: String get() = "$pkg/$activity"
 
-/** Pacotes dos emuladores de Switch (usado pelo serviço de acessibilidade). */
 val switchEmulatorPackages: Set<String> = switchEmulators.map { it.pkg }.toSet()

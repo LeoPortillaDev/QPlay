@@ -34,6 +34,9 @@
         <package android:name="org.yuzu.yuzu_emu" />
         <package android:name="org.yuzu.yuzu_emu.ea" />
         <package android:name="skyline.emu" />
+        <package android:name="dev.dfd.fractal" />
+        <package android:name="info.cemu.cemu" />
+        <package android:name="org.dolphinemu.dolphinemu" />
     </queries>
     <application android:icon="@mipmap/qplay_launcher" android:roundIcon="@mipmap/qplay_launcher" android:theme="@style/AppTheme" android:label="Switch" android:allowBackup="true" android:supportsRtl="true">
         <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="sensorLandscape">

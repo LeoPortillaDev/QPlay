@@ -561,6 +561,8 @@ class MainActivity : ComponentActivity() {
         val mime = when (extension) {
             "nsp" -> "application/x-nx-nsp"
             "xci" -> "application/x-nx-xci"
+            "wua", "wuhb", "wud", "wux", "rpx", "elf",
+            "gcm", "gcz", "rvz", "wbfs", "ciso", "wia", "wad", "dol", "tgc", "dff", "iso" -> "application/octet-stream"
             else -> null
         }
         if (mime == null) {
@@ -576,16 +578,35 @@ class MainActivity : ComponentActivity() {
         val general = prefsLib.getString("default_emulator", "").orEmpty()
         // Preferência do jogo > padrão geral > Automático (primeiro emulador reconhecido).
         // Aplicativos desconhecidos só são usados quando o usuário os seleciona explicitamente.
-        val emulator = installed.firstOrNull { it.id == perGame && perGame.isNotEmpty() }
+        val explicitlySelected = installed.firstOrNull { it.id == perGame && perGame.isNotEmpty() }
             ?: installed.firstOrNull { it.id == general && general.isNotEmpty() }
-            ?: installedSwitchEmulators().firstOrNull()
+        val compatible = installed.filter { extension in it.supportedExtensions }
+        val emulator = explicitlySelected?.takeIf { extension in it.supportedExtensions }
+            ?: when (extension) {
+                // ISO é usado tanto por Wii U/Fractal/Cemu quanto por GameCube/Wii/Dolphin.
+                "iso" -> null
+                in setOf("wua", "wuhb", "wud", "wux", "rpx", "elf") ->
+                    compatible.firstOrNull { it.pkg == "dev.dfd.fractal" }
+                        ?: compatible.firstOrNull { it.pkg == "info.cemu.cemu" }
+                else -> compatible.firstOrNull()
+            }
         if (emulator == null) {
             toast("Nenhum emulador reconhecido automaticamente. Abra as configurações e escolha manualmente o aplicativo que aceita seus arquivos NSP/XCI.", long = true)
             return
         }
-        val intent = Intent(Intent.ACTION_VIEW).apply {
+        if (emulator == null) {
+            val message = if (extension == "iso") {
+                "Arquivo ISO: escolha Fractal/Cemu para Wii U ou Dolphin para GameCube/Wii em Personalizar jogo > Emulador."
+            } else {
+                "Nenhum emulador instalado compatível com .$extension foi encontrado. Escolha um em Personalizar jogo > Emulador."
+            }
+            toast(message, long = true)
+            return
+        }
+        val intent = Intent(emulator.launchAction).apply {
             component = ComponentName(emulator.pkg, emulator.activity)
-            setDataAndType(game.uri, mime)
+            if (emulator.extraName != null) putExtra(emulator.extraName, game.uri.toString())
+            else setDataAndType(game.uri, mime)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         startFresh(emulator.pkg, intent) {
@@ -595,7 +616,7 @@ class MainActivity : ComponentActivity() {
 
     private fun scanNupFolder(treeUri: Uri): List<NupGame> {
         val found = mutableListOf<NupGame>()
-        val extensions = setOf("nup", "nsp", "xci")
+        val extensions = setOf("nup", "nsp", "xci", "wua", "wuhb", "wud", "wux", "rpx", "elf", "gcm", "gcz", "rvz", "wbfs", "ciso", "wia", "wad", "dol", "tgc", "dff", "iso")
         val projection = arrayOf(
             android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
             android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
@@ -739,7 +760,7 @@ class MainActivity : ComponentActivity() {
         var scanning by remember { mutableStateOf(false) }
         var refreshToken by remember { mutableIntStateOf(0) }
         var selectedApps by remember { mutableStateOf(prefs.getStringSet("selected_apps", emptySet()).orEmpty()) }
-        var scanMessage by remember { mutableStateOf("Escolha a pasta onde estão seus jogos (.nup, .nsp ou .xci)") }
+        var scanMessage by remember { mutableStateOf("Escolha a pasta onde estão seus jogos (.nup, .nsp, .xci, Wii U, GameCube ou Wii)") }
         var displayName by remember { mutableStateOf(prefs.getString("display_name", "") ?: "") }
         var favoriteKeys by remember { mutableStateOf(prefs.getStringSet("favorites", emptySet()).orEmpty()) }
         var hiddenKeys by remember { mutableStateOf(prefs.getStringSet("hidden_games", emptySet()).orEmpty()) }
@@ -858,10 +879,10 @@ class MainActivity : ComponentActivity() {
             val root = folderUri
             if (root != null) {
                 scanning = true
-                scanMessage = "Procurando jogos (.nup, .nsp e .xci)…"
+                scanMessage = "Procurando jogos da biblioteca…"
                 val found = withContext(Dispatchers.IO) { scanNupFolder(root) }
                 games = found
-                scanMessage = if (found.isEmpty()) "Nenhum jogo .nup, .nsp ou .xci encontrado nesta pasta." else "${found.size} jogo(s) encontrado(s)"
+                scanMessage = if (found.isEmpty()) "Nenhum jogo compatível encontrado nesta pasta." else "${found.size} jogo(s) encontrado(s)"
                 scanning = false
             } else {
                 games = emptyList()

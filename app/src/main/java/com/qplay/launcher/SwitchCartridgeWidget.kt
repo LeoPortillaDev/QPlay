@@ -376,13 +376,16 @@ class SwitchWidgetLaunchActivity : Activity() {
                 val mime = when (extension) {
                     "nsp" -> "application/x-nx-nsp"
                     "xci" -> "application/x-nx-xci"
-                    "nup" -> "application/octet-stream"
+                    "nup", "wua", "wuhb", "wud", "wux", "rpx", "elf",
+                    "gcm", "gcz", "rvz", "wbfs", "ciso", "wia", "wad", "dol", "tgc", "dff", "iso" -> "application/octet-stream"
                     else -> throw IllegalStateException("Formato de jogo não reconhecido.")
                 }
                 packageManager.getActivityInfo(component, 0)
-                val open = Intent(Intent.ACTION_VIEW).apply {
+                val emulator = switchEmulators.firstOrNull { it.id == componentId }
+                val open = Intent(emulator?.launchAction ?: Intent.ACTION_VIEW).apply {
                     this.component = component
-                    setDataAndType(uri, mime)
+                    if (emulator?.extraName != null) putExtra(emulator.extraName, uri.toString())
+                    else setDataAndType(uri, mime)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 startActivity(open)
@@ -403,6 +406,7 @@ class SwitchWidgetLaunchActivity : Activity() {
             }
         }
         return switchEmulators.firstNotNullOfOrNull { emulator ->
+            if (extension !in emulator.supportedExtensions) return@firstNotNullOfOrNull null
             val component = ComponentName(emulator.pkg, emulator.activity)
             runCatching { packageManager.getActivityInfo(component, 0); component }.getOrNull()
         }
