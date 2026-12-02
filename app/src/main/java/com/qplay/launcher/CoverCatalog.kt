@@ -40,7 +40,7 @@ object CoverCatalog {
 
     /** Tira extensão, [colchetes], (parênteses), IDs de 16 dígitos hex e versões ("v1.0.2") do nome do arquivo. */
     fun cleanQuery(raw: String): String = raw
-        .replace(Regex("\\.(nup|nsp|xci|nsz)$", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("\\.(nup|nsp|xci|nsz|wua|wuhb|wud|wux|rpx|elf|gcm|gcz|rvz|wbfs|ciso|wia|wad|dol|tgc|dff|iso)$", RegexOption.IGNORE_CASE), "")
         .replace(Regex("\\[[^\\]]*]|\\([^)]*\\)"), " ")
         .replace(Regex("\\b[0-9a-fA-F]{16}\\b"), " ")
         .replace(Regex("\\bv\\d+(\\.\\d+)*\\b", RegexOption.IGNORE_CASE), " ")
