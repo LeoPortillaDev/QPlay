@@ -1,11 +1,13 @@
 package com.qplay.launcher
 
 import android.content.Context
+import android.util.Xml
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.Normalizer
 import java.util.Locale
+import org.xmlpull.v1.XmlPullParser
 
 /**
  * Buscadores independentes por plataforma. O catálogo Switch continua no CoverCatalog;
@@ -43,7 +45,7 @@ object CoverProviders {
             .replace(Regex("[^a-z0-9]+"), " ")
             .trim()
 
-    private fun fetchText(url: String): String {
+    private fun fetchText(url: String, requireEquals: Boolean = true): String {
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.connectTimeout = 20000
         connection.readTimeout = 60000
@@ -61,13 +63,104 @@ object CoverProviders {
             }
             val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             if (body.isBlank()) throw IllegalStateException("GameTDB retornou catálogo vazio (${connection.url.host})")
-            if (!body.contains("=")) throw IllegalStateException("Resposta inesperada do catálogo GameTDB (${connection.url.host})")
+            if (requireEquals && !body.contains("=")) throw IllegalStateException("Resposta inesperada do catálogo GameTDB (${connection.url.host})")
             return body
         } catch (error: Exception) {
             if (error is IllegalStateException) throw error
             throw IllegalStateException("Não foi possível conectar a " + URL(url).host + ": " + error.javaClass.simpleName + ": " + (error.message ?: "sem detalhes"), error)
         } finally {
             connection.disconnect()
+        }
+    }
+
+
+    // Espelhos públicos do catálogo GameTDB, fixados em commits para evitar mudanças inesperadas.
+    private fun mirrorUrl(platform: Platform): String? = when (platform) {
+        Platform.WII_U -> "https://raw.githubusercontent.com/qwell/romrack/0a1a36b51270f39599d0e440abc5f090bdbc9120/titles/wiiu/tdb.xml"
+        Platform.WII, Platform.GAMECUBE -> "https://raw.githubusercontent.com/qwell/romrack/7e6e721a4150023cb9db3216db01ccb49329f535/titles/wii/tdb.xml"
+        else -> null
+    }
+
+    /** Baixa o XML em streaming e converte os títulos para o formato interno ID = nome. */
+    private fun fetchMirrorCatalog(platform: Platform): String {
+        val url = mirrorUrl(platform) ?: throw IllegalStateException("Não há catálogo alternativo para ${platform.label}.")
+        val connection = URL(url).openConnection() as HttpURLConnection
+        connection.connectTimeout = 20000
+        connection.readTimeout = 90000
+        connection.instanceFollowRedirects = true
+        connection.setRequestProperty("User-Agent", "QPlay-Android")
+        connection.setRequestProperty("Accept", "application/xml,text/xml,*/*")
+        try {
+            val code = connection.responseCode
+            if (code !in 200..299) throw IllegalStateException("HTTP $code no catálogo alternativo")
+            val parser = Xml.newPullParser()
+            connection.inputStream.buffered().use { input ->
+                parser.setInput(input, "UTF-8")
+                val output = StringBuilder()
+                var inGame = false
+                var inEnglishLocale = false
+                var tag = ""
+                var gameName = ""
+                var gameId = ""
+                var englishTitle = ""
+                var event = parser.eventType
+                while (event != XmlPullParser.END_DOCUMENT) {
+                    when (event) {
+                        XmlPullParser.START_TAG -> {
+                            tag = parser.name
+                            when (tag) {
+                                "game" -> {
+                                    inGame = true
+                                    gameName = parser.getAttributeValue(null, "name").orEmpty()
+                                    gameId = ""
+                                    englishTitle = ""
+                                }
+                                "locale" -> inEnglishLocale = parser.getAttributeValue(null, "lang") == "EN"
+                            }
+                        }
+                        XmlPullParser.TEXT -> if (inGame) {
+                            when {
+                                tag == "id" -> gameId += parser.text
+                                tag == "title" && inEnglishLocale -> englishTitle += parser.text
+                            }
+                        }
+                        XmlPullParser.END_TAG -> {
+                            when (parser.name) {
+                                "locale" -> inEnglishLocale = false
+                                "game" -> {
+                                    val id = gameId.trim().uppercase(Locale.ROOT)
+                                    val title = englishTitle.trim().ifBlank { gameName.trim() }
+                                    if (id.length in 5..16 && title.isNotBlank()) {
+                                        output.append(id).append(" = ").append(title.replace('\\n', ' ')).append('\\n')
+                                    }
+                                    inGame = false
+                                }
+                            }
+                            tag = ""
+                        }
+                    }
+                    event = parser.next()
+                }
+                if (output.isEmpty()) throw IllegalStateException("Catálogo alternativo não contém jogos reconhecíveis.")
+                return output.toString()
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun fetchCatalog(platform: Platform): String {
+        return try {
+            fetchText(platform.databaseUrl ?: throw IllegalStateException("URL do catálogo indisponível."))
+        } catch (primaryError: Exception) {
+            try {
+                fetchMirrorCatalog(platform)
+            } catch (mirrorError: Exception) {
+                throw IllegalStateException(
+                    "GameTDB falhou (${primaryError.message}); catálogo alternativo também falhou (${mirrorError.message}).",
+                    mirrorError
+                )
+            }
         }
     }
 
@@ -80,7 +173,7 @@ object CoverProviders {
             cache.readText(Charsets.UTF_8)
         } else {
             try {
-                fetchText(url).also { cache.writeText(it, Charsets.UTF_8) }
+                fetchCatalog(platform).also { cache.writeText(it, Charsets.UTF_8) }
             } catch (error: Exception) {
                 if (hasCache) cache.readText(Charsets.UTF_8) else throw error
             }
