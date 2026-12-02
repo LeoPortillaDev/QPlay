@@ -8,6 +8,9 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutorCompletionService
+import java.util.concurrent.Executors
 import java.text.Normalizer
 
 /**
@@ -142,32 +145,48 @@ object CoverCatalog {
     /* ---------------------------- imagens ---------------------------- */
 
     private fun fetchBytes(url: String, readTimeout: Int = 20000): ByteArray {
-        // URLs múltiplas são usadas somente pelo GameTDB: tenta região/formato
-        // alternativos em sequência e devolve os bytes da primeira imagem acessível.
-        val candidates = url.split('|').filter { it.isNotBlank() }
-        var lastError: Exception? = null
-        for (candidate in candidates) {
-            val connection = URL(candidate).openConnection() as HttpURLConnection
-            connection.connectTimeout = 7000
-            connection.readTimeout = readTimeout
-            connection.instanceFollowRedirects = true
-            connection.setRequestProperty("User-Agent", "QPlay-Android")
-            try {
-                val code = connection.responseCode
-                if (code !in 200..299) throw IllegalStateException("HTTP $code")
-                val bytes = connection.inputStream.use { it.readBytes() }
-                // Evita aceitar páginas HTML de erro servidas com status 200.
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                if (bytes.isNotEmpty()) BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                if (bounds.outWidth > 0 && bounds.outHeight > 0) return bytes
-                throw IllegalStateException("Resposta não é uma imagem válida")
-            } catch (error: Exception) {
-                lastError = error
-            } finally {
-                connection.disconnect()
-            }
+        val candidates = url.split('|').filter { it.isNotBlank() }.distinct()
+        if (candidates.isEmpty()) throw IllegalArgumentException("URL de capa vazia")
+
+        // Testa poucas regiões simultaneamente. A versão anterior fazia 22 tentativas
+        // em série, podendo deixar cada miniatura vazia por muito tempo.
+        val executor = Executors.newFixedThreadPool(minOf(6, candidates.size))
+        val completion = ExecutorCompletionService<ByteArray?>(executor)
+        val futures = candidates.map { candidate ->
+            completion.submit(Callable<ByteArray?> {
+                val connection = URL(candidate).openConnection() as HttpURLConnection
+                connection.connectTimeout = 4500
+                connection.readTimeout = minOf(readTimeout, 9000)
+                connection.instanceFollowRedirects = true
+                connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
+                connection.setRequestProperty("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
+                try {
+                    val code = connection.responseCode
+                    if (code !in 200..299) return@Callable null
+                    val bytes = connection.inputStream.use { it.readBytes() }
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    if (bytes.isNotEmpty()) BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                    if (bounds.outWidth > 0 && bounds.outHeight > 0) bytes else null
+                } catch (_: Exception) {
+                    null
+                } finally {
+                    connection.disconnect()
+                }
+            })
         }
-        throw lastError ?: IllegalStateException("Nenhuma imagem encontrada")
+        try {
+            repeat(futures.size) {
+                val result = completion.take().get()
+                if (result != null) {
+                    futures.forEach { it.cancel(true) }
+                    return result
+                }
+            }
+        } finally {
+            futures.forEach { it.cancel(true) }
+            executor.shutdownNow()
+        }
+        throw IllegalStateException("Nenhuma imagem válida encontrada nas regiões do GameTDB")
     }
 
     private fun decode(bytes: ByteArray, maxSide: Int): Bitmap? {
