@@ -389,8 +389,6 @@ class SwitchWidgetLaunchActivity : Activity() {
                 val emulator = switchEmulators.firstOrNull {
                     it.pkg == component.packageName && it.activity == component.className
                 }
-                val isPeanuts = component.className == "dev.peanuts.launch.LaunchActivity" ||
-                    component.className == "${component.packageName}.Launch"
                 val open = Intent(emulator?.launchAction ?: Intent.ACTION_VIEW).apply {
                     this.component = component
                     if (emulator?.extraName != null) {
@@ -399,7 +397,7 @@ class SwitchWidgetLaunchActivity : Activity() {
                         // O Peanut/ Banana Native resolve o arquivo na própria biblioteca.
                         // ACTION_VIEW com URI de armazenamento é o contrato oficial do frontend,
                         // inclusive para NSP/XCI no modo de carregamento direto.
-                        setDataAndType(uri, if (isPeanuts) mime else mime)
+                        setDataAndType(uri, mime)
                     }
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
