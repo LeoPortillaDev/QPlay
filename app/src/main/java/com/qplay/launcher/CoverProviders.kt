@@ -1,0 +1,156 @@
+package com.qplay.launcher
+
+import android.content.Context
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.Normalizer
+import java.util.Locale
+
+/**
+ * Buscadores independentes por plataforma. O catálogo Switch continua no CoverCatalog;
+ * Wii e GameCube compartilham a base WiiTDB, enquanto Wii U usa WiiUTDB.
+ * Chamadas de rede devem ocorrer em Dispatchers.IO.
+ */
+object CoverProviders {
+    enum class Platform(val label: String, val databaseUrl: String?, val artworkPath: String?) {
+        SWITCH("Nintendo Switch", null, null),
+        WII_U("Wii U", "https://www.gametdb.com/wiiutdb.txt?LANG=EN", "wiiu/cover"),
+        WII("Wii", "https://www.gametdb.com/wiitdb.txt?LANG=EN", "wii/cover"),
+        GAMECUBE("GameCube", "https://www.gametdb.com/wiitdb.txt?LANG=EN", "wii/cover"),
+        UNKNOWN("Plataforma não identificada", null, null)
+    }
+
+    data class Hit(val name: String, val url: String, val platform: Platform)
+
+    private data class Entry(val id: String, val name: String, val normalized: String, val words: List<String>)
+
+    private const val ONE_DAY = 24L * 60L * 60L * 1000L
+    private val regions = listOf("US", "EN", "AU", "EU", "JA", "FR", "DE", "ES", "IT", "NL", "PT")
+
+    fun platformForExtension(extension: String): Platform = when (extension.lowercase(Locale.ROOT).removePrefix(".")) {
+        "nsp", "xci", "nsz", "nup" -> Platform.SWITCH
+        "wua", "wuhb", "wud", "wux", "rpx", "elf" -> Platform.WII_U
+        "wbfs", "wad" -> Platform.WII
+        "gcm", "gcz", "rvz", "ciso", "wia", "dol", "tgc", "dff" -> Platform.GAMECUBE
+        // ISO é compartilhado por Wii U, Wii e GameCube: não escolher um catálogo às cegas.
+        "iso" -> Platform.UNKNOWN
+        else -> Platform.UNKNOWN
+    }
+
+    fun cleanQuery(raw: String): String = CoverCatalog.cleanQuery(raw)
+
+    private fun normalize(value: String): String =
+        Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"), "")
+            .replace(Regex("[^a-z0-9]+"), " ")
+            .trim()
+
+    private fun fetchText(url: String): String {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        connection.connectTimeout = 15000
+        connection.readTimeout = 45000
+        connection.setRequestProperty("User-Agent", "QPlay-Android")
+        try {
+            val code = connection.responseCode
+            if (code !in 200..299) throw IllegalStateException("HTTP $code")
+            return connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    @Synchronized
+    private fun loadDatabase(context: Context, platform: Platform): List<Entry> {
+        val url = platform.databaseUrl ?: return emptyList()
+        val cache = File(context.cacheDir, "cover-db-${platform.name.lowercase(Locale.ROOT)}.txt")
+        val hasCache = cache.exists() && cache.length() > 0L
+        val text = if (hasCache && System.currentTimeMillis() - cache.lastModified() < ONE_DAY) {
+            cache.readText(Charsets.UTF_8)
+        } else {
+            try {
+                fetchText(url).also { cache.writeText(it, Charsets.UTF_8) }
+            } catch (error: Exception) {
+                if (hasCache) cache.readText(Charsets.UTF_8) else throw error
+            }
+        }
+        return text.lineSequence().mapNotNull { line ->
+            val clean = line.trim()
+            if (clean.isEmpty() || clean.startsWith("#") || clean.startsWith("TITLES", true)) return@mapNotNull null
+            val split = clean.split(Regex("\\s*=\\s*"), limit = 2)
+            if (split.size != 2) return@mapNotNull null
+            val id = split[0].trim().uppercase(Locale.ROOT)
+            val name = split[1].trim()
+            if (id.length !in 5..16 || name.isBlank()) return@mapNotNull null
+            val normalized = normalize(name)
+            Entry(id, name, normalized, normalized.split(' ').filter { it.isNotBlank() })
+        }.toList()
+    }
+
+    fun search(context: Context, rawQuery: String, extension: String, limit: Int = 60): List<Hit> {
+        val platform = platformForExtension(extension)
+        if (platform == Platform.SWITCH) {
+            return CoverCatalog.search(context, rawQuery, limit).map { Hit(it.name, it.url, Platform.SWITCH) }
+        }
+        if (platform == Platform.UNKNOWN) {
+            throw IllegalArgumentException("Não foi possível identificar a plataforma pelo formato .$extension. Escolha Wii U, Wii ou GameCube.")
+        }
+        val query = normalize(cleanQuery(rawQuery))
+        if (query.isBlank()) return emptyList()
+        val queryWords = query.split(' ').filter { it.isNotBlank() }
+        val entries = loadDatabase(context, platform)
+        val ranked = entries.mapNotNull { entry ->
+            val matched = queryWords.count { word -> entry.words.any { it == word || it.startsWith(word) } }
+            if (matched == 0) null
+            else {
+                val score = when {
+                    entry.normalized == query -> 1000
+                    entry.normalized.startsWith(query) && matched == queryWords.size -> 850
+                    entry.normalized.contains(query) && matched == queryWords.size -> 750
+                    matched == queryWords.size -> 600
+                    else -> matched * 10
+                } - (entry.normalized.length - query.length).coerceAtLeast(0).coerceAtMost(200)
+                score to entry
+            }
+        }.sortedByDescending { it.first }
+        val pool = if (ranked.any { it.first >= 400 }) ranked.filter { it.first >= 400 } else ranked
+        val results = ArrayList<Hit>()
+        for ((_, entry) in pool.distinctBy { it.second.id }.take(limit)) {
+            val url = findArtworkUrl(platform, entry.id) ?: continue
+            results.add(Hit(entry.name, url, platform))
+        }
+        return results
+    }
+
+    private fun findArtworkUrl(platform: Platform, id: String): String? {
+        val path = platform.artworkPath ?: return null
+        for (region in regions) {
+            for (extension in listOf("png", "jpg")) {
+                val candidate = "https://art.gametdb.com/$path/$region/$id.$extension"
+                if (urlExists(candidate)) return candidate
+            }
+        }
+        return null
+    }
+
+    private fun urlExists(url: String): Boolean {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        connection.connectTimeout = 7000
+        connection.readTimeout = 7000
+        connection.requestMethod = "HEAD"
+        connection.setRequestProperty("User-Agent", "QPlay-Android")
+        return try {
+            connection.responseCode in 200..299
+        } catch (_: Exception) {
+            false
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    fun clearCache(context: Context) {
+        Platform.values().forEach { platform ->
+            File(context.cacheDir, "cover-db-${platform.name.lowercase(Locale.ROOT)}.txt").delete()
+        }
+    }
+}
