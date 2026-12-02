@@ -157,9 +157,9 @@ object CoverCatalog {
                 if (code !in 200..299) throw IllegalStateException("HTTP $code")
                 val bytes = connection.inputStream.use { it.readBytes() }
                 // Evita aceitar páginas HTML de erro servidas com status 200.
-                if (bytes.isNotEmpty() && BitmapFactory.Options().let { options ->
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) != null
-                }) return bytes
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                if (bytes.isNotEmpty()) BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                if (bounds.outWidth > 0 && bounds.outHeight > 0) return bytes
                 throw IllegalStateException("Resposta não é uma imagem válida")
             } catch (error: Exception) {
                 lastError = error
