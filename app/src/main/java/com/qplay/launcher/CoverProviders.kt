@@ -26,7 +26,6 @@ object CoverProviders {
     private data class Entry(val id: String, val name: String, val normalized: String, val words: List<String>)
 
     private const val ONE_DAY = 24L * 60L * 60L * 1000L
-    private val regions = listOf("US", "EN", "AU", "EU", "JA", "FR", "DE", "ES", "IT", "NL", "PT")
 
     fun platformForExtension(extension: String): Platform = when (extension.lowercase(Locale.ROOT).removePrefix(".")) {
         "nsp", "xci", "nsz", "nup" -> Platform.SWITCH
@@ -124,28 +123,9 @@ object CoverProviders {
 
     private fun findArtworkUrl(platform: Platform, id: String): String? {
         val path = platform.artworkPath ?: return null
-        for (region in regions) {
-            for (extension in listOf("png", "jpg")) {
-                val candidate = "https://art.gametdb.com/$path/$region/$id.$extension"
-                if (urlExists(candidate)) return candidate
-            }
-        }
-        return null
-    }
-
-    private fun urlExists(url: String): Boolean {
-        val connection = URL(url).openConnection() as HttpURLConnection
-        connection.connectTimeout = 7000
-        connection.readTimeout = 7000
-        connection.requestMethod = "HEAD"
-        connection.setRequestProperty("User-Agent", "QPlay-Android")
-        return try {
-            connection.responseCode in 200..299
-        } catch (_: Exception) {
-            false
-        } finally {
-            connection.disconnect()
-        }
+        // GameTDB usa o ID do jogo no caminho da arte. Evita HEAD em dezenas de URLs
+        // por resultado: a prévia valida a imagem e a tela mantém a busca rápida.
+        return "https://art.gametdb.com/$path/US/$id.png"
     }
 
     fun clearCache(context: Context) {

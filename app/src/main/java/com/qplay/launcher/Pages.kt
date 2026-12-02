@@ -568,6 +568,7 @@ private fun CompactEditAction(
 @Composable
 fun CoversPage(
     gameName: String,
+    platformLabel: String,
     query: String,
     onQuery: (String) -> Unit,
     busy: Boolean,
@@ -579,7 +580,7 @@ fun CoversPage(
     val focusManager = LocalFocusManager.current
     val search = { focusManager.clearFocus(); onSearch() }
     SwitchPage(
-        title = "Buscar capa", subtitle = gameName,
+        title = "Buscar capa", subtitle = "$platformLabel • $gameName",
         hints = listOf(ButtonHint("B", "Voltar"), ButtonHint("A", "Aplicar capa"))
     ) { u ->
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(u * 0.015f)) {

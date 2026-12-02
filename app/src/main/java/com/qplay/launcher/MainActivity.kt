@@ -828,6 +828,7 @@ class MainActivity : ComponentActivity() {
         var coverStatus by remember { mutableStateOf("") }
         var coverResults by remember { mutableStateOf<List<CoverCatalog.Hit>>(emptyList()) }
         var coverSearchToken by remember { mutableIntStateOf(0) }
+        var coverExtension by remember { mutableStateOf("nsp") }
 
         val avatarBitmap by produceState<ImageBitmap?>(null, avatarUri) {
             value = withContext(Dispatchers.IO) { decodeUri(avatarUri, 512) }
@@ -904,7 +905,7 @@ class MainActivity : ComponentActivity() {
                     var completed = false
                     try {
                         val hit = withContext(Dispatchers.IO) {
-                            CoverCatalog.search(applicationContext, game.name, limit = 1).firstOrNull()
+                            CoverProviders.search(applicationContext, game.name, game.fileName.substringAfterLast('.', ""), limit = 1).firstOrNull()
                         }
                         if (hit != null) {
                             val saved = withContext(Dispatchers.IO) { saveCover(hit.url, key) }
@@ -942,7 +943,7 @@ class MainActivity : ComponentActivity() {
             coverStatus = "Consultando catálogo público…"
             coverResults = emptyList()
             try {
-                val found = withContext(Dispatchers.IO) { CoverCatalog.search(applicationContext, q) }
+                val found = withContext(Dispatchers.IO) { CoverProviders.search(applicationContext, q, coverExtension) }
                 coverResults = found
                 coverStatus = if (found.isEmpty()) "Nenhuma capa para “$q”. Tente só parte do nome, em inglês."
                 else "${found.size} capas encontradas"
@@ -1249,6 +1250,7 @@ class MainActivity : ComponentActivity() {
                             cover = editCover,
                             onSearchCover = {
                                 coverQuery = CoverCatalog.cleanQuery(draftTitle).ifBlank { draftTitle }
+                                coverExtension = e.nup?.fileName?.substringAfterLast('.', "")?.lowercase() ?: "nsp"
                                 coverResults = emptyList()
                                 coverStatus = ""
                                 coverSearchToken++
@@ -1289,6 +1291,7 @@ class MainActivity : ComponentActivity() {
                     val e = editEntry
                     CoversPage(
                         gameName = e?.name.orEmpty(),
+                        platformLabel = CoverProviders.platformForExtension(coverExtension).label,
                         query = coverQuery,
                         onQuery = { coverQuery = it },
                         busy = coverBusy,
