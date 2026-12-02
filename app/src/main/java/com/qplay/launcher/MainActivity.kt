@@ -951,8 +951,7 @@ class MainActivity : ComponentActivity() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                coverStatus = e.message?.takeIf { it.startsWith("HTTP") }?.let { "Falha no catálogo: $it" }
-                    ?: "Falha ao buscar capas. Verifique a internet e tente novamente."
+                coverStatus = "Falha no catálogo: " + (e.message ?: e.javaClass.simpleName).take(220)
             }
             coverBusy = false
         }
