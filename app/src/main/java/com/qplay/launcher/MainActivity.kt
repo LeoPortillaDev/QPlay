@@ -556,8 +556,40 @@ class MainActivity : ComponentActivity() {
         return result.values.sortedBy { it.label.lowercase() }
     }
 
+    private fun launchPeanutsNutshell(game: NupGame) {
+        val metadata = contentResolver.openInputStream(game.uri)?.bufferedReader()?.use { it.readLines() }
+            ?: throw IllegalStateException("Não foi possível ler a entrada .nutshell do Peanut.")
+        val packageFromEntry = metadata.firstOrNull()
+            ?.takeIf { it.startsWith("Peanuts Native ", ignoreCase = true) }
+            ?.substringAfter("Peanuts Native", "")
+            ?.trim()
+            .orEmpty()
+        val titleId = metadata.getOrNull(1)?.trim()?.takeIf { it.matches(Regex("(?i)[0-9a-f]{16}")) }
+            ?: Regex("\\[([0-9a-fA-F]{16})\\]").find(game.fileName)?.groupValues?.getOrNull(1)
+            ?: throw IllegalStateException("A entrada .nutshell não contém um Title ID válido. Ative a pasta Frontend nas configurações do Peanut.")
+        val targetPackage = packageFromEntry.ifBlank { peanutsPackage().orEmpty() }
+        if (targetPackage.isBlank()) throw IllegalStateException("Peanut Native não foi encontrado.")
+        val component = ComponentName(targetPackage, "dev.peanuts.launch.LaunchActivity")
+        val info = packageManager.getActivityInfo(component, 0)
+        if (!info.exported) throw IllegalStateException("A entrada do Peanut não está disponível para abertura externa.")
+        val open = Intent().apply {
+            this.component = component
+            putExtra("title_id", titleId)
+            putExtra("run", true)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        startFresh(targetPackage, open) {
+            toast("O Peanut Native não conseguiu iniciar este jogo pela entrada da biblioteca.", long = true)
+        }
+    }
+
     private fun launchSwitchPackage(game: NupGame, key: String = "") {
         val extension = game.fileName.substringAfterLast('.', "").lowercase()
+        if (extension == "nutshell") {
+            try { launchPeanutsNutshell(game) }
+            catch (e: Exception) { toast(e.message ?: "Não foi possível iniciar pelo Peanut Native.", long = true) }
+            return
+        }
         val mime = when (extension) {
             "nsp" -> "application/x-nx-nsp"
             "xci" -> "application/x-nx-xci"
@@ -616,7 +648,7 @@ class MainActivity : ComponentActivity() {
 
     private fun scanNupFolder(treeUri: Uri): List<NupGame> {
         val found = mutableListOf<NupGame>()
-        val extensions = setOf("nup", "nsp", "xci", "wua", "wuhb", "wud", "wux", "rpx", "elf", "gcm", "gcz", "rvz", "wbfs", "ciso", "wia", "wad", "dol", "tgc", "dff", "iso")
+        val extensions = setOf("nup", "nutshell", "nsp", "xci", "wua", "wuhb", "wud", "wux", "rpx", "elf", "gcm", "gcz", "rvz", "wbfs", "ciso", "wia", "wad", "dol", "tgc", "dff", "iso")
         val projection = arrayOf(
             android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
             android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
