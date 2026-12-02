@@ -528,7 +528,13 @@ class MainActivity : ComponentActivity() {
 
         // Também exclui qualquer emulador que tenha sido detectado dinamicamente para NSP/XCI.
         // Isso cobre versões/variantes cujo packageId não esteja no cadastro fixo.
-        val switchPackages = (switchEmulatorPackages + installedEmulatorOptions().map { it.pkg }).toSet()
+        // Peanuts também continua sendo handler NUP: sua presença na lista NSP/XCI
+        // não pode removê-lo das opções/favoritos específicos de .NUP.
+        val peanuts = peanutsPackage()
+        val switchPackages = (
+            switchEmulatorPackages +
+                installedEmulatorOptions().map { it.pkg }.filter { it != peanuts }
+            ).toSet()
         val nupIntents = listOf("application/x-nup", "application/octet-stream", "*/*").map { mime ->
             Intent(Intent.ACTION_VIEW)
                 .addCategory(Intent.CATEGORY_DEFAULT)
