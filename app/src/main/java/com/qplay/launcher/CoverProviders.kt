@@ -86,8 +86,8 @@ object CoverProviders {
         }.toList()
     }
 
-    fun search(context: Context, rawQuery: String, extension: String, limit: Int = 60): List<Hit> {
-        val platform = platformForExtension(extension)
+    fun search(context: Context, rawQuery: String, extension: String, limit: Int = 60, platformOverride: Platform? = null): List<Hit> {
+        val platform = platformOverride ?: platformForExtension(extension)
         if (platform == Platform.SWITCH) {
             return CoverCatalog.search(context, rawQuery, limit).map { Hit(it.name, it.url, Platform.SWITCH) }
         }

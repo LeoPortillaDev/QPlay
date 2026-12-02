@@ -1142,7 +1142,7 @@ class MainActivity : ComponentActivity() {
                         hiddenKeys = hiddenKeys - key
                         prefs.edit().putStringSet("hidden_games", hiddenKeys).apply()
                     },
-                    onClearCatalog = { CoverCatalog.clearCache(applicationContext); toast("Cache do catálogo limpo") },
+                    onClearCatalog = { CoverCatalog.clearCache(applicationContext); CoverProviders.clearCache(applicationContext); toast("Cache dos catálogos limpo") },
                     emulatorOptions = emulatorOptions,
                     defaultEmulator = defaultEmulator,
                     nupOptions = nupOptions,
