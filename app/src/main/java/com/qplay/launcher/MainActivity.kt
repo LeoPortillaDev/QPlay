@@ -433,12 +433,31 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Emuladores conhecidos pelo QPlay: são os únicos usados no modo Automático. */
-    private fun installedSwitchEmulators(): List<SwitchEmulator> = switchEmulators
-        .filter { e ->
+    /**
+     * Emuladores conhecidos pelo QPlay: são os únicos usados no modo Automático.
+     * Peanuts Native também expõe um alias estável para frontends, separado do alias
+     * antigo usado na integração .NUP. O mesmo contrato recebe NSP/XCI quando o
+     * carregamento direto está ativado dentro do Peanuts.
+     */
+    private fun installedSwitchEmulators(): List<SwitchEmulator> {
+        val known = switchEmulators.filter { e ->
             runCatching { packageManager.getActivityInfo(ComponentName(e.pkg, e.activity), 0) }.isSuccess
+        }.toMutableList()
+
+        val peanutsPkg = peanutsPackage()
+        if (!peanutsPkg.isNullOrBlank()) {
+            val peanuts = SwitchEmulator(
+                "Peanuts Native",
+                peanutsPkg,
+                "dev.peanuts.launch.LaunchActivity"
+            )
+            val available = runCatching {
+                packageManager.getActivityInfo(ComponentName(peanuts.pkg, peanuts.activity), 0).exported
+            }.getOrDefault(false)
+            if (available) known.add(peanuts)
         }
-        .distinctBy { it.pkg }
+        return known.distinctBy { it.pkg }
+    }
 
     /**
      * Emuladores conhecidos aparecem mesmo quando não publicam filtros MIME completos.
