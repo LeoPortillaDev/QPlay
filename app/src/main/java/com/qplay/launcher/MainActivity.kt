@@ -2,6 +2,8 @@ package com.qplay.launcher
 
 import android.content.ComponentName
 import android.content.Intent
+import android.app.PendingIntent
+import android.content.pm.PackageInstaller
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -15,6 +17,7 @@ import android.media.ToneGenerator
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.SoundEffectConstants
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -119,8 +122,20 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import org.json.JSONObject
+import org.json.JSONArray
 
 private data class NupGame(val name: String, val uri: Uri, val fileName: String)
+private data class NupHandler(
+    val label: String,
+    val pkg: String,
+    val activity: String,
+    val mimeType: String?
+) {
+    val id: String get() = "$pkg/$activity"
+}
 
 /**
  * Um item da fileira de jogos: arquivo .nup (via Peanuts) ou app Android instalado.
@@ -151,15 +166,20 @@ private const val DOCK_DIAMETER = 0.119f
 private const val MIN_SLOTS = 8
 
 class MainActivity : ComponentActivity() {
+    private var widgetLaunchKey by mutableStateOf<String?>(null)
+
     companion object {
         // A introdução só deve tocar uma vez por processo; voltar do jogo não é uma nova abertura.
         private var startupIntroShownInProcess = false
     }
 
     private val peanutsPackages = listOf("dev.nxnative.android", "dev.bananative.android", "dev.nxnative.android.play")
+    // Pacotes antigos usados como aliases falsos; nunca podem ser tratados como emuladores.
+    private val blockedAliases = setOf("com.antutu.ABenchMark", "com.antutu.benchmark.full", "com.miHoYo.Yuanshen", "com.andromeda.androbench2")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        widgetLaunchKey = intent.getStringExtra("widget_game_key")
         applyImmersive()
         window.navigationBarColor = android.graphics.Color.rgb(235, 235, 235)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -192,6 +212,12 @@ class MainActivity : ComponentActivity() {
         if (hasFocus) applyImmersive()
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        widgetLaunchKey = intent.getStringExtra("widget_game_key")
+    }
+
     override fun onDestroy() {
         super.onDestroy()
     }
@@ -207,7 +233,7 @@ class MainActivity : ComponentActivity() {
             .mapNotNull { it.activityInfo?.applicationInfo }
             .distinctBy { it.packageName }
             .filter { it.packageName != packageName && it.packageName != peanuts }
-            .map { InstalledApp(packageManager.getApplicationLabel(it).toString(), it.packageName, it.category == android.content.pm.ApplicationInfo.CATEGORY_GAME) }
+            .map { InstalledApp(packageManager.getApplicationLabel(it).toString(), it.packageName, it.category == android.content.pm.ApplicationInfo.CATEGORY_GAME, appIcon(it.packageName)) }
             .sortedWith(compareByDescending<InstalledApp> { it.isGame }.thenBy { it.name.lowercase() })
     }
 
@@ -297,48 +323,212 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private suspend fun downloadLatestRelease(): Pair<String, File>? = withContext(Dispatchers.IO) {
+        val api = URL("https://api.github.com/repos/LeoPortillaDev/QPlay/releases/latest")
+        val connection = (api.openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15000
+            readTimeout = 30000
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+            setRequestProperty("User-Agent", "QPlay-Android-Updater")
+        }
+        try {
+            if (connection.responseCode !in 200..299) {
+                throw IllegalStateException("Não foi possível consultar as versões no GitHub (${connection.responseCode}).")
+            }
+            val release = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+            val version = release.optString("tag_name").removePrefix("v")
+            if (version.isBlank()) throw IllegalStateException("A versão publicada não tem uma etiqueta válida.")
+            val current = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+            fun parts(value: String) = value.split(".", "-", "+").map { it.toIntOrNull() ?: 0 }
+            val latestParts = parts(version)
+            val currentParts = parts(current)
+            val max = maxOf(latestParts.size, currentParts.size)
+            var newer = false
+            for (i in 0 until max) {
+                val a = latestParts.getOrElse(i) { 0 }
+                val b = currentParts.getOrElse(i) { 0 }
+                if (a != b) { newer = a > b; break }
+            }
+            if (!newer) return@withContext null
+
+            val assets = release.optJSONArray("assets") ?: throw IllegalStateException("A versão publicada não contém arquivos.")
+            var apkUrl = ""
+            for (i in 0 until assets.length()) {
+                val asset = assets.optJSONObject(i) ?: continue
+                val name = asset.optString("name")
+                if (name.endsWith(".apk", true)) {
+                    apkUrl = asset.optString("browser_download_url")
+                    if (apkUrl.isNotBlank()) break
+                }
+            }
+            if (apkUrl.isBlank()) throw IllegalStateException("Não encontrei o APK nesta versão do GitHub.")
+            val file = File(cacheDir, "qplay-update.apk")
+            val download = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15000
+                readTimeout = 60000
+                setRequestProperty("User-Agent", "QPlay-Android-Updater")
+            }
+            try {
+                if (download.responseCode !in 200..299) throw IllegalStateException("Falha ao baixar o APK (${download.responseCode}).")
+                download.inputStream.use { input -> file.outputStream().use { output -> input.copyTo(output) } }
+            } finally { download.disconnect() }
+            version to file
+        } finally { connection.disconnect() }
+    }
+
+    private fun installDownloadedUpdate(apk: File) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            toast("Autorize o QPlay a instalar atualizações e toque em Verificar atualização novamente.", long = true)
+            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            return
+        }
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        val sessionId = packageManager.packageInstaller.createSession(params)
+        packageManager.packageInstaller.openSession(sessionId).use { session ->
+            apk.inputStream().use { input ->
+                session.openWrite("qplay-update.apk", 0, apk.length()).use { output ->
+                    input.copyTo(output)
+                    session.fsync(output)
+                }
+            }
+            val resultIntent = Intent(this, MainActivity::class.java).apply {
+                action = "com.qplay.launcher.UPDATE_RESULT"
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
+            val pending = PendingIntent.getActivity(this, 8172, resultIntent, flags)
+            session.commit(pending.intentSender)
+        }
+    }
+
     private fun launchNup(game: NupGame, key: String = "") {
         if (!game.fileName.substringAfterLast('.', "").equals("nup", true)) {
             launchSwitchPackage(game, key)
             return
         }
-        // Preferência do jogo > favorito geral para .nup > automático (como antes).
-        val lib = getSharedPreferences("qplay_library", MODE_PRIVATE)
-        val perGame = lib.getString("edit_emu_$key", "").orEmpty()
-        val general = lib.getString("default_nup_emulator", "").orEmpty()
-        val nupPkgs = installedNupApps().map { it.first }
-        val pkg = nupPkgs.firstOrNull { perGame.isNotEmpty() && it == perGame }
-            ?: nupPkgs.firstOrNull { general.isNotEmpty() && it == general }
-            ?: peanutsPackage()
-        if (pkg == null) {
-            toast("Nenhum emulador de .nup (Peanuts ou Banana) foi encontrado.", long = true)
+        val handlers = installedNupHandlers()
+        val prefs = getSharedPreferences("qplay_library", MODE_PRIVATE)
+        val perGameId = if (key.isNotBlank()) prefs.getString("edit_nup_app_$key", "").orEmpty() else ""
+        val preferredId = prefs.getString("default_nup_app", "").orEmpty()
+        val selectedId = perGameId.ifBlank { preferredId }
+        val peanuts = peanutsPackage()
+        // Preferência específica do jogo > favorito global > Peanuts.
+        val handler = handlers.firstOrNull { it.id == selectedId && selectedId.isNotBlank() }
+            ?: handlers.firstOrNull { it.pkg == peanuts }
+            ?: handlers.firstOrNull()
+        if (handler == null) {
+            toast("Nenhum aplicativo compatível com arquivos .NUP foi encontrado.", long = true)
             return
         }
         val intent = Intent(Intent.ACTION_VIEW).apply {
-            component = ComponentName(pkg, "dev.peanuts.launch.LaunchActivity")
-            data = game.uri
+            component = ComponentName(handler.pkg, handler.activity)
+            if (handler.mimeType.isNullOrBlank()) data = game.uri
+            else setDataAndType(game.uri, handler.mimeType)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        startFresh(pkg, intent) {
-            toast("O app escolhido não aceitou abrir este arquivo .nup. Tente o outro emulador em Personalizar > Emulador.", long = true)
+        startFresh(handler.pkg, intent) {
+            toast("${handler.label} não conseguiu abrir este arquivo .NUP.", long = true)
         }
     }
 
-    /** Apps que abrem .nup (Peanuts e Banana): pacote para nome exibido. */
-    private fun installedNupApps(): List<Pair<String, String>> {
-        val installed = packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
-        return installed.mapNotNull { app ->
-            if (app.packageName == packageName) return@mapNotNull null
-            val label = packageManager.getApplicationLabel(app).toString()
-            val match = app.packageName in peanutsPackages ||
-                app.packageName.contains("peanuts", true) || app.packageName.contains("bananative", true) ||
-                label.contains("Peanuts", true) || label.contains("Banana", true)
-            if (match) app.packageName to label else null
-        }.distinctBy { it.first }.sortedBy { it.second.lowercase() }
+    /** Emuladores conhecidos pelo QPlay: são os únicos usados no modo Automático. */
+    private fun installedSwitchEmulators(): List<SwitchEmulator> = switchEmulators
+        .filter { e ->
+            runCatching { packageManager.getActivityInfo(ComponentName(e.pkg, e.activity), 0) }.isSuccess
+        }
+        .distinctBy { it.pkg }
+
+    /**
+     * Emuladores conhecidos aparecem mesmo quando não publicam filtros MIME completos.
+     * Outros apps só aparecem quando declaram aceitar exatamente NSP ou XCI.
+     */
+    private fun installedEmulatorOptions(): List<SwitchEmulator> {
+        val known = installedSwitchEmulators()
+        val knownPackages = known.map { it.pkg }.toSet()
+        val peanuts = peanutsPackage()
+        val fileHandlers = listOf(
+            "application/x-nx-nsp" to "content://qplay.invalid/game.nsp",
+            "application/x-nx-xci" to "content://qplay.invalid/game.xci",
+            "*/*" to "content://qplay.invalid/game.nsp"
+        ).flatMap { (mime, sampleUri) ->
+            val intent = Intent(Intent.ACTION_VIEW)
+                .addCategory(Intent.CATEGORY_DEFAULT)
+                .setDataAndType(Uri.parse(sampleUri), mime)
+            packageManager.queryIntentActivities(intent, PackageManager.MATCH_ALL)
+        }
+
+        val otherApps = fileHandlers.mapNotNull { resolve ->
+            val activity = resolve.activityInfo ?: return@mapNotNull null
+            val filter = resolve.filter
+            val pkg = activity.packageName
+            val declaredTypes = buildList {
+                val iterator = filter?.typesIterator()
+                while (iterator != null && iterator.hasNext()) add(iterator.next())
+            }
+            val exactType = declaredTypes.any {
+                it == "application/x-nx-nsp" || it == "application/x-nx-xci"
+            }
+            // Alguns emuladores aparecem como app de jogo, mas não expõem ResolveInfo.filter.
+            // Ainda assim, o handler consultado pelo Android identifica a Activity real.
+            val gameCategory = activity.applicationInfo.category == android.content.pm.ApplicationInfo.CATEGORY_GAME
+            if ((!exactType && !gameCategory) || pkg == packageName || pkg == peanuts ||
+                pkg in knownPackages || pkg in blockedAliases || !activity.exported) return@mapNotNull null
+            val label = runCatching {
+                packageManager.getApplicationLabel(activity.applicationInfo).toString()
+            }.getOrDefault(pkg)
+            SwitchEmulator(label, pkg, activity.name)
+        }.distinctBy { it.id }.sortedBy { it.label.lowercase() }
+
+        return (known + otherApps).distinctBy { it.pkg }
     }
 
-    private fun installedSwitchEmulators(): List<SwitchEmulator> = switchEmulators.filter { e ->
-        runCatching { packageManager.getActivityInfo(ComponentName(e.pkg, e.activity), 0) }.isSuccess
+    /**
+     * Para .NUP, manter o Peanuts e também oferecer outros jogos/apps instalados que
+     * declarem receber arquivos genéricos. O filtro por categoria de jogo evita leitores
+     * de PDF, bancos e aplicativos comuns que aceitam qualquer tipo de arquivo mas não são executores de jogos.
+     */
+    private fun installedNupHandlers(): List<NupHandler> {
+        val result = linkedMapOf<String, NupHandler>()
+
+        // Peanuts e Banana Native são aplicativos separados. Cada build expõe seu próprio
+        // alias <applicationId>.Launch para frontends, inclusive quando os dois estão instalados.
+        val nupFrontendPackages = listOf(
+            "dev.bananative.android" to "Banana Native",
+            "dev.nxnative.android" to "Peanuts",
+            "dev.nxnative.android.play" to "Peanuts Play"
+        )
+        nupFrontendPackages.forEach { (pkg, label) ->
+            val activity = "$pkg.Launch"
+            val valid = runCatching {
+                packageManager.getActivityInfo(ComponentName(pkg, activity), 0).exported
+            }.getOrDefault(false)
+            if (valid) result["$pkg/$activity"] = NupHandler(label, pkg, activity, null)
+        }
+
+        // Também exclui qualquer emulador que tenha sido detectado dinamicamente para NSP/XCI.
+        // Isso cobre versões/variantes cujo packageId não esteja no cadastro fixo.
+        val switchPackages = (switchEmulatorPackages + installedEmulatorOptions().map { it.pkg }).toSet()
+        val nupIntents = listOf("application/x-nup", "application/octet-stream", "*/*").map { mime ->
+            Intent(Intent.ACTION_VIEW)
+                .addCategory(Intent.CATEGORY_DEFAULT)
+                .setDataAndType(Uri.parse("content://qplay.invalid/game.nup"), mime)
+        }
+        nupIntents.flatMap { intent ->
+            packageManager.queryIntentActivities(intent, PackageManager.MATCH_ALL)
+        }.forEach { resolve ->
+            val activity = resolve.activityInfo ?: return@forEach
+            val app = activity.applicationInfo
+            val pkg = activity.packageName
+            // Eden, Citron, Yuzu e qualquer outro emulador NSP/XCI ficam fora da lista NUP.
+            if (pkg == packageName || pkg in nupFrontendPackages.map { it.first } || pkg in switchPackages ||
+                pkg in blockedAliases || !activity.exported ||
+                app.category != android.content.pm.ApplicationInfo.CATEGORY_GAME) return@forEach
+            val label = runCatching { packageManager.getApplicationLabel(app).toString() }.getOrDefault(pkg)
+            result["$pkg/${activity.name}"] = NupHandler(label, pkg, activity.name, "application/octet-stream")
+        }
+        return result.values.sortedBy { it.label.lowercase() }
     }
 
     private fun launchSwitchPackage(game: NupGame, key: String = "") {
@@ -355,31 +545,17 @@ class MainActivity : ComponentActivity() {
         // Não usar Intent implícita: o Android pode encaminhar arquivos a apps sem relação com jogos.
         // Registro em Emulators.kt: usa o primeiro emulador instalado cuja Activity existe de fato
         // (o mesmo pacote "spoofed" pode ser Lemon ou Citron; a Activity decide).
-        val installed = installedSwitchEmulators()
+        val installed = installedEmulatorOptions()
         val prefsLib = getSharedPreferences("qplay_library", MODE_PRIVATE)
         val perGame = prefsLib.getString("edit_emu_$key", "").orEmpty()
         val general = prefsLib.getString("default_emulator", "").orEmpty()
-        // Preferência do jogo > emulador favorito geral > primeiro instalado.
-        // O Peanuts/Banana também podem ser escolhidos para .nsp/.xci (abrem pelo mesmo contrato do .nup).
-        val nupApps = installedNupApps().map { it.first }
-        fun nupOf(id: String) = nupApps.firstOrNull { id.isNotEmpty() && it == id }
-        fun switchOf(id: String) = installed.firstOrNull { id.isNotEmpty() && it.id == id }
-        val chosenNup = if (switchOf(perGame) != null) null else nupOf(perGame)
-            ?: if (switchOf(general) != null) null else nupOf(general)
-        if (chosenNup != null && switchOf(perGame) == null) {
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                component = ComponentName(chosenNup, "dev.peanuts.launch.LaunchActivity")
-                data = game.uri
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            startFresh(chosenNup, intent) {
-                toast("O app escolhido não aceitou abrir este arquivo. Tente outro emulador em Personalizar > Emulador.", long = true)
-            }
-            return
-        }
-        val emulator = switchOf(perGame) ?: switchOf(general) ?: installed.firstOrNull()
+        // Preferência do jogo > padrão geral > Automático (primeiro emulador reconhecido).
+        // Aplicativos desconhecidos só são usados quando o usuário os seleciona explicitamente.
+        val emulator = installed.firstOrNull { it.id == perGame && perGame.isNotEmpty() }
+            ?: installed.firstOrNull { it.id == general && general.isNotEmpty() }
+            ?: installedSwitchEmulators().firstOrNull()
         if (emulator == null) {
-            toast("Nenhum emulador de Switch compatível foi encontrado. Instale um (Lemon, Eden, Yuzu, Sudachi…).", long = true)
+            toast("Nenhum emulador reconhecido automaticamente. Abra as configurações e escolha manualmente o aplicativo que aceita seus arquivos NSP/XCI.", long = true)
             return
         }
         val intent = Intent(Intent.ACTION_VIEW).apply {
@@ -541,6 +717,7 @@ class MainActivity : ComponentActivity() {
         var scanMessage by remember { mutableStateOf("Escolha a pasta onde estão seus jogos (.nup, .nsp ou .xci)") }
         var displayName by remember { mutableStateOf(prefs.getString("display_name", "") ?: "") }
         var favoriteKeys by remember { mutableStateOf(prefs.getStringSet("favorites", emptySet()).orEmpty()) }
+        var hiddenKeys by remember { mutableStateOf(prefs.getStringSet("hidden_games", emptySet()).orEmpty()) }
         var groupMap by remember { mutableStateOf(stringMap(prefs, "group_")) }
         var titleMap by remember { mutableStateOf(stringMap(prefs, "edit_name_")) }
         var coverMap by remember { mutableStateOf(stringMap(prefs, "cover_")) }
@@ -552,6 +729,26 @@ class MainActivity : ComponentActivity() {
         var uiSoundsEnabled by remember { mutableStateOf(prefs.getBoolean("ui_sounds_enabled", true)) }
         var uiSoundVolume by remember { mutableStateOf(prefs.getInt("ui_sound_volume", 35).toFloat()) }
         var avatarUri by remember { mutableStateOf(prefs.getString("profile_avatar_uri", null)?.let(Uri::parse)) }
+        var updateStatus by remember { mutableStateOf("Verificando atualizações automaticamente...") }
+        var pendingUpdateApk by remember { mutableStateOf<File?>(null) }
+        var updateAvailable by remember { mutableStateOf(false) }
+
+        LaunchedEffect(Unit) {
+            scope.launch {
+                try {
+                    val update = downloadLatestRelease()
+                    if (update == null) {
+                        updateStatus = "QPlay está atualizado."
+                    } else {
+                        pendingUpdateApk = update.second
+                        updateAvailable = true
+                        updateStatus = "Nova versão ${update.first} encontrada e baixada. Confirme a instalação em Sistema."
+                    }
+                } catch (_: Exception) {
+                    updateStatus = "Não foi possível verificar agora. Você pode tentar manualmente."
+                }
+            }
+        }
 
         // Rascunho da página "Personalizar jogo"
         var editEntry by remember { mutableStateOf<Entry?>(null) }
@@ -559,10 +756,24 @@ class MainActivity : ComponentActivity() {
         var draftTitle by remember { mutableStateOf("") }
         var draftGroup by remember { mutableStateOf("") }
         var draftEmulator by remember { mutableStateOf("") }
-        var defaultNupEmulator by remember { mutableStateOf(prefs.getString("default_nup_emulator", "") ?: "") }
-        val nupEmulatorOptions = remember(refreshToken) { listOf("" to "Automático") + installedNupApps() }
+        var draftNupApp by remember { mutableStateOf("") }
         var defaultEmulator by remember { mutableStateOf(prefs.getString("default_emulator", "") ?: "") }
-        val emulatorOptions = remember(refreshToken) { listOf("" to "Automático") + installedSwitchEmulators().map { it.id to it.label } + installedNupApps() }
+        var defaultNupApp by remember { mutableStateOf(prefs.getString("default_nup_app", "") ?: "") }
+        val emulatorOptions = remember(refreshToken) {
+            listOf(EmulatorOption("", "Automático", "", null)) + installedEmulatorOptions().map { option ->
+                EmulatorOption(
+                    option.id,
+                    if (option.pkg in switchEmulatorPackages) "${option.label} · reconhecido" else option.label,
+                    option.pkg,
+                    appIcon(option.pkg)
+                )
+            }
+        }
+        val nupOptions = remember(refreshToken, peanuts) {
+            listOf(EmulatorOption("", "Automático", "", null)) + installedNupHandlers().map { handler ->
+                EmulatorOption(handler.id, handler.label, handler.pkg, appIcon(handler.pkg))
+            }
+        }
         var draftFavorite by remember { mutableStateOf(false) }
 
         // Página "Buscar capa"
@@ -710,11 +921,26 @@ class MainActivity : ComponentActivity() {
             games.map { Entry(it.uri.toString(), it.name, nup = it) } +
                 apps.filter { it.packageName in selectedApps }.map { Entry(it.packageName, it.name, pkg = it.packageName) }
         }
-        val visibleEntries = remember(entries, libraryFilter, favoriteKeys, groupMap) {
-            entries.filter {
-                when (libraryFilter) {
-                    "Favoritos" -> it.key in favoriteKeys
-                    "Grupos" -> !groupMap[it.key].isNullOrBlank()
+        LaunchedEffect(entries, titleMap, coverMap) {
+            val catalog = JSONArray()
+            entries.forEach { entry ->
+                catalog.put(JSONObject()
+                    .put("key", entry.key)
+                    .put("name", titleMap[entry.key] ?: entry.name)
+                    .put("pkg", entry.pkg ?: "")
+                    .put("uri", entry.nup?.uri?.toString() ?: "")
+                    .put("fileName", entry.nup?.fileName ?: "")
+                )
+            }
+            prefs.edit().putString("widget_catalog", catalog.toString()).apply()
+            SwitchCartridgeWidget.updateAll(applicationContext)
+        }
+
+        val visibleEntries = remember(entries, libraryFilter, favoriteKeys, groupMap, hiddenKeys) {
+            entries.filter { entry ->
+                entry.key !in hiddenKeys && when (libraryFilter) {
+                    "Favoritos" -> entry.key in favoriteKeys
+                    "Grupos" -> !groupMap[entry.key].isNullOrBlank()
                     else -> true
                 }
             }
@@ -727,6 +953,7 @@ class MainActivity : ComponentActivity() {
             draftTitle = titleMap[e.key] ?: e.name
             draftGroup = groupMap[e.key].orEmpty()
             draftEmulator = prefs.getString("edit_emu_" + e.key, "").orEmpty()
+            draftNupApp = prefs.getString("edit_nup_app_" + e.key, "").orEmpty()
             draftFavorite = e.key in favoriteKeys
             screen = Screen.Edit
         }
@@ -770,6 +997,17 @@ class MainActivity : ComponentActivity() {
             } else {
                 pendingGameLaunch = launch
                 showGameLoading = true
+            }
+        }
+
+        // Um toque no cartucho da tela inicial do Android reutiliza o fluxo normal de abertura do Switch.
+        LaunchedEffect(widgetLaunchKey, entries, showStartupIntro) {
+            if (showStartupIntro) return@LaunchedEffect
+            val requestedKey = widgetLaunchKey ?: return@LaunchedEffect
+            val selectedEntry = entries.firstOrNull { it.key == requestedKey }
+            if (selectedEntry != null) {
+                widgetLaunchKey = null
+                openGameWithLoading(selectedEntry)
             }
         }
 
@@ -851,21 +1089,50 @@ class MainActivity : ComponentActivity() {
                     onRefresh = refresh,
                     libraryFilter = libraryFilter,
                     onFilter = { libraryFilter = it },
+                    hiddenGames = entries.filter { it.key in hiddenKeys }.map { it.key to (titleMap[it.key] ?: it.name) },
+                    onRestoreHidden = { key ->
+                        hiddenKeys = hiddenKeys - key
+                        prefs.edit().putStringSet("hidden_games", hiddenKeys).apply()
+                    },
                     onClearCatalog = { CoverCatalog.clearCache(applicationContext); toast("Cache do catálogo limpo") },
                     emulatorOptions = emulatorOptions,
                     defaultEmulator = defaultEmulator,
+                    nupOptions = nupOptions,
+                    defaultNupApp = defaultNupApp,
+                    onDefaultNupApp = { id ->
+                        defaultNupApp = id
+                        prefs.edit().putString("default_nup_app", id).apply()
+                    },
                     onDefaultEmulator = { id ->
                         defaultEmulator = id
                         prefs.edit().putString("default_emulator", id).apply()
                     },
-                    nupEmulatorOptions = nupEmulatorOptions,
-                    defaultNupEmulator = defaultNupEmulator,
-                    onDefaultNupEmulator = { id ->
-                        defaultNupEmulator = id
-                        prefs.edit().putString("default_nup_emulator", id).apply()
-                    },
                     peanutsStatus = if (peanuts != null) "Peanuts: conectado ($peanuts)" else "Peanuts: não detectado",
                     version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty(),
+                    updateStatus = updateStatus,
+                    updateAvailable = updateAvailable,
+                    onCheckUpdates = {
+                        scope.launch {
+                            try {
+                                var apk = pendingUpdateApk
+                                if (apk == null) {
+                                    updateStatus = "Verificando atualizações no GitHub..."
+                                    val update = downloadLatestRelease()
+                                    if (update == null) {
+                                        updateStatus = "Você já está usando a versão mais recente."
+                                        return@launch
+                                    }
+                                    apk = update.second
+                                    pendingUpdateApk = apk
+                                    updateAvailable = true
+                                }
+                                installDownloadedUpdate(apk)
+                                updateStatus = "Confirme a instalação na janela do Android."
+                            } catch (e: Exception) {
+                                updateStatus = e.message ?: "Não foi possível instalar a atualização."
+                            }
+                        }
+                    },
                     uiSoundsEnabled = uiSoundsEnabled,
                     onUiSoundsEnabled = { enabled ->
                         uiSoundsEnabled = enabled
@@ -925,8 +1192,13 @@ class MainActivity : ComponentActivity() {
                             gameName = e.name,
                             draftTitle = draftTitle, onDraftTitle = { draftTitle = it },
                             draftGroup = draftGroup, onDraftGroup = { draftGroup = it },
-                            emulatorOptions = if (e.nup?.fileName?.substringAfterLast('.', "")?.equals("nup", true) == true) nupEmulatorOptions else emulatorOptions,
+                            emulatorOptions = emulatorOptions,
                             draftEmulator = draftEmulator, onDraftEmulator = { draftEmulator = it },
+                            isNupGame = e.nup != null && e.nup.fileName.substringAfterLast('.', "").equals("nup", true),
+                            isAndroidNative = e.pkg != null,
+                            nupOptions = nupOptions,
+                            draftNupApp = draftNupApp,
+                            onDraftNupApp = { draftNupApp = it },
                             favorite = draftFavorite, onFavorite = { draftFavorite = it },
                             cover = editCover,
                             onSearchCover = {
@@ -941,6 +1213,12 @@ class MainActivity : ComponentActivity() {
                                 coverMap = coverMap - e.key
                                 prefs.edit().remove("cover_" + e.key).apply()
                             },
+                            onHideGame = {
+                                hiddenKeys = hiddenKeys + e.key
+                                prefs.edit().putStringSet("hidden_games", hiddenKeys).apply()
+                                screen = Screen.Home
+                                toast("Jogo ocultado. Para restaurar, vá em Configurações > Biblioteca > Jogos ocultos.")
+                            },
                             onSave = {
                                 val newTitle = draftTitle.ifBlank { e.name }
                                 val group = draftGroup.trim()
@@ -950,7 +1228,8 @@ class MainActivity : ComponentActivity() {
                                 prefs.edit()
                                     .putString("edit_name_" + e.key, newTitle)
                                     .putString("group_" + e.key, group)
-                                    .putString("edit_emu_" + e.key, draftEmulator)
+                                    .putString("edit_emu_" + e.key, if (e.pkg != null) "" else draftEmulator)
+                                    .putString("edit_nup_app_" + e.key, if (e.pkg != null) "" else draftNupApp)
                                     .putStringSet("favorites", favoriteKeys)
                                     .apply()
                                 screen = Screen.Home
