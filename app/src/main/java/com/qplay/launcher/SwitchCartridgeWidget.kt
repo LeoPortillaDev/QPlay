@@ -363,6 +363,32 @@ class SwitchWidgetLaunchActivity : Activity() {
             } else {
                 val uri = Uri.parse(uriText)
                 val extension = fileName.substringAfterLast('.', "").lowercase()
+                if (extension == "nutshell") {
+                    val metadata = contentResolver.openInputStream(Uri.parse(uriText))?.bufferedReader()?.use { it.readLines() }
+                        ?: throw IllegalStateException("Não foi possível ler a entrada .nutshell do Peanut.")
+                    val packageFromEntry = metadata.firstOrNull()
+                        ?.takeIf { it.startsWith("Peanuts Native ", ignoreCase = true) }
+                        ?.substringAfter("Peanuts Native", "")
+                        ?.trim()
+                        .orEmpty()
+                    val titleId = metadata.getOrNull(1)?.trim()?.takeIf { it.matches(Regex("(?i)[0-9a-f]{16}")) }
+                        ?: Regex("\\[([0-9a-fA-F]{16})\\]").find(fileName)?.groupValues?.getOrNull(1)
+                        ?: throw IllegalStateException("A entrada .nutshell não contém um Title ID válido.")
+                    val targetPackage = packageFromEntry.ifBlank { peanutsPackage(prefs).orEmpty() }
+                    if (targetPackage.isBlank()) throw IllegalStateException("Peanut Native não foi encontrado.")
+                    val target = ComponentName(targetPackage, "dev.peanuts.launch.LaunchActivity")
+                    if (!packageManager.getActivityInfo(target, 0).exported) {
+                        throw IllegalStateException("A entrada do Peanut não está disponível para abertura externa.")
+                    }
+                    startActivity(Intent().apply {
+                        component = target
+                        putExtra("title_id", titleId)
+                        putExtra("run", true)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    })
+                    finish()
+                    return
+                }
                 val componentId = when (extension) {
                     "nup" -> prefs.getString("edit_nup_app_$key", "").orEmpty()
                         .ifBlank { prefs.getString("default_nup_app", "").orEmpty() }
