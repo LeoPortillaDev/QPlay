@@ -21,8 +21,6 @@ object CoverProviders {
         UNKNOWN("Plataforma não identificada", null, null)
     }
 
-    data class Hit(val name: String, val url: String, val platform: Platform)
-
     private data class Entry(val id: String, val name: String, val normalized: String, val words: List<String>)
 
     private const val ONE_DAY = 24L * 60L * 60L * 1000L
@@ -86,10 +84,10 @@ object CoverProviders {
         }.toList()
     }
 
-    fun search(context: Context, rawQuery: String, extension: String, limit: Int = 60, platformOverride: Platform? = null): List<Hit> {
+    fun search(context: Context, rawQuery: String, extension: String, limit: Int = 60, platformOverride: Platform? = null): List<CoverCatalog.Hit> {
         val platform = platformOverride ?: platformForExtension(extension)
         if (platform == Platform.SWITCH) {
-            return CoverCatalog.search(context, rawQuery, limit).map { Hit(it.name, it.url, Platform.SWITCH) }
+            return CoverCatalog.search(context, rawQuery, limit)
         }
         if (platform == Platform.UNKNOWN) {
             throw IllegalArgumentException("Não foi possível identificar a plataforma pelo formato .$extension. Escolha Wii U, Wii ou GameCube.")
@@ -116,7 +114,7 @@ object CoverProviders {
         val results = ArrayList<Hit>()
         for ((_, entry) in pool.distinctBy { it.second.id }.take(limit)) {
             val url = findArtworkUrl(platform, entry.id) ?: continue
-            results.add(Hit(entry.name, url, platform))
+            results.add(CoverCatalog.Hit(entry.name, url))
         }
         return results
     }
