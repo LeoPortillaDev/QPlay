@@ -381,7 +381,7 @@ class SwitchWidgetLaunchActivity : Activity() {
                     else -> throw IllegalStateException("Formato de jogo não reconhecido.")
                 }
                 packageManager.getActivityInfo(component, 0)
-                val emulator = switchEmulators.firstOrNull { it.id == componentId }
+                val emulator = switchEmulators.firstOrNull { it.pkg == component.packageName && it.activity == component.className }
                 val open = Intent(emulator?.launchAction ?: Intent.ACTION_VIEW).apply {
                     this.component = component
                     if (emulator?.extraName != null) putExtra(emulator.extraName, uri.toString())
