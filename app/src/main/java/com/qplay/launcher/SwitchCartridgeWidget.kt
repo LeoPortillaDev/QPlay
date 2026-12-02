@@ -369,10 +369,12 @@ class SwitchWidgetLaunchActivity : Activity() {
                     else -> prefs.getString("edit_emu_$key", "").orEmpty()
                         .ifBlank { prefs.getString("default_emulator", "").orEmpty() }
                 }
-                val component = componentId.split("/", limit = 2).takeIf { it.size == 2 && it.all(String::isNotBlank) }
+                val selected = componentId.split("/", limit = 2)
+                    .takeIf { it.size == 2 && it.all(String::isNotBlank) }
                     ?.let { ComponentName(it[0], it[1]) }
-                    ?: fallbackComponent(extension, prefs)
-                    ?: throw IllegalStateException("Nenhum emulador compatível foi escolhido.")
+                val component = selected ?: fallbackComponent(extension, prefs)
+                    ?: throw IllegalStateException("Nenhum emulador compatível foi encontrado para .$extension.")
+
                 val mime = when (extension) {
                     "nsp" -> "application/x-nx-nsp"
                     "xci" -> "application/x-nx-xci"
@@ -380,12 +382,25 @@ class SwitchWidgetLaunchActivity : Activity() {
                     "gcm", "gcz", "rvz", "wbfs", "ciso", "wia", "wad", "dol", "tgc", "dff", "iso" -> "application/octet-stream"
                     else -> throw IllegalStateException("Formato de jogo não reconhecido.")
                 }
-                packageManager.getActivityInfo(component, 0)
-                val emulator = switchEmulators.firstOrNull { it.pkg == component.packageName && it.activity == component.className }
+
+                val activity = packageManager.getActivityInfo(component, 0)
+                if (!activity.exported) throw IllegalStateException("O emulador selecionado não permite abertura externa.")
+
+                val emulator = switchEmulators.firstOrNull {
+                    it.pkg == component.packageName && it.activity == component.className
+                }
+                val isPeanuts = component.className == "dev.peanuts.launch.LaunchActivity" ||
+                    component.className == "${component.packageName}.Launch"
                 val open = Intent(emulator?.launchAction ?: Intent.ACTION_VIEW).apply {
                     this.component = component
-                    if (emulator?.extraName != null) putExtra(emulator.extraName, uri.toString())
-                    else setDataAndType(uri, mime)
+                    if (emulator?.extraName != null) {
+                        putExtra(emulator.extraName, uri.toString())
+                    } else {
+                        // O Peanut/ Banana Native resolve o arquivo na própria biblioteca.
+                        // ACTION_VIEW com URI de armazenamento é o contrato oficial do frontend,
+                        // inclusive para NSP/XCI no modo de carregamento direto.
+                        setDataAndType(uri, if (isPeanuts) mime else mime)
+                    }
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 startActivity(open)
@@ -396,19 +411,47 @@ class SwitchWidgetLaunchActivity : Activity() {
         finish()
     }
 
+    private fun peanutsPackage(prefs: android.content.SharedPreferences): String? {
+        val preferred = prefs.getString("peanuts_pkg", null)
+        val installed = packageManager.getInstalledApplications(android.content.pm.PackageManager.GET_META_DATA)
+        return installed.firstOrNull { app ->
+            val label = runCatching { packageManager.getApplicationLabel(app).toString() }.getOrDefault("")
+            app.packageName == preferred ||
+                app.packageName in setOf("dev.nxnative.android", "dev.bananative.android", "dev.nxnative.android.play") ||
+                label.contains("Peanuts", true) ||
+                app.packageName.contains("peanuts", true)
+        }?.packageName
+    }
+
     private fun fallbackComponent(extension: String, prefs: android.content.SharedPreferences): ComponentName? {
         if (extension == "nup") {
-            val peanuts = prefs.getString("peanuts_pkg", null) ?: "dev.nxnative.android"
-            val candidates = listOf(peanuts, "dev.bananative.android", "dev.nxnative.android.play")
+            val peanuts = peanutsPackage(prefs)
+            val candidates = listOfNotNull(peanuts, "dev.nxnative.android", "dev.bananative.android", "dev.nxnative.android.play").distinct()
             return candidates.firstNotNullOfOrNull { pkg ->
                 val component = ComponentName(pkg, "$pkg.Launch")
                 runCatching { packageManager.getActivityInfo(component, 0); component }.getOrNull()
             }
         }
+
+        // O alias estável do Peanuts Native não aparece na lista fixa switchEmulators.
+        // Procurá-lo aqui mantém o widget alinhado à detecção dinâmica da biblioteca principal.
+        if (extension == "nsp" || extension == "xci") {
+            val peanuts = peanutsPackage(prefs)
+            if (!peanuts.isNullOrBlank()) {
+                val component = ComponentName(peanuts, "dev.peanuts.launch.LaunchActivity")
+                val available = runCatching {
+                    packageManager.getActivityInfo(component, 0).exported
+                }.getOrDefault(false)
+                if (available) return component
+            }
+        }
+
         return switchEmulators.firstNotNullOfOrNull { emulator ->
             if (extension !in emulator.supportedExtensions) return@firstNotNullOfOrNull null
             val component = ComponentName(emulator.pkg, emulator.activity)
-            runCatching { packageManager.getActivityInfo(component, 0); component }.getOrNull()
+            runCatching {
+                if (packageManager.getActivityInfo(component, 0).exported) component else null
+            }.getOrNull()
         }
     }
 }
