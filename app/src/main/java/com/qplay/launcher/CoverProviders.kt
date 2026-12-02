@@ -111,7 +111,7 @@ object CoverProviders {
             }
         }.sortedByDescending { it.first }
         val pool = if (ranked.any { it.first >= 400 }) ranked.filter { it.first >= 400 } else ranked
-        val results = ArrayList<Hit>()
+        val results = ArrayList<CoverCatalog.Hit>()
         for ((_, entry) in pool.distinctBy { it.second.id }.take(limit)) {
             val url = findArtworkUrl(platform, entry.id) ?: continue
             results.add(CoverCatalog.Hit(entry.name, url))
