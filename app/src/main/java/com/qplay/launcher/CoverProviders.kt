@@ -121,9 +121,13 @@ object CoverProviders {
 
     private fun findArtworkUrl(platform: Platform, id: String): String? {
         val path = platform.artworkPath ?: return null
-        // GameTDB usa o ID do jogo no caminho da arte. Evita HEAD em dezenas de URLs
-        // por resultado: a prévia valida a imagem e a tela mantém a busca rápida.
-        return "https://art.gametdb.com/$path/US/$id.png"
+        // GameTDB separa as capas por região e aceita PNG ou JPG. CoverCatalog
+        // tenta as alternativas até encontrar uma imagem válida.
+        val regions = listOf("EN", "PT", "US", "ES", "FR", "DE", "IT", "NL", "AU", "JA", "other")
+        val urls = regions.flatMap { region ->
+            listOf("png", "jpg").map { ext -> "https://art.gametdb.com/$path/$region/$id.$ext" }
+        }
+        return urls.joinToString("|")
     }
 
     fun clearCache(context: Context) {
