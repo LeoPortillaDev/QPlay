@@ -76,8 +76,8 @@ object CoverProviders {
 
     // Espelhos públicos do catálogo GameTDB, fixados em commits para evitar mudanças inesperadas.
     private fun mirrorUrl(platform: Platform): String? = when (platform) {
-        Platform.WII_U -> "https://raw.githubusercontent.com/qwell/romrack/0a1a36b51270f39599d0e440abc5f090bdbc9120/titles/wiiu/tdb.xml"
-        Platform.WII, Platform.GAMECUBE -> "https://raw.githubusercontent.com/qwell/romrack/7e6e721a4150023cb9db3216db01ccb49329f535/titles/wii/tdb.xml"
+        Platform.WII_U -> "https://raw.githubusercontent.com/qwell/romrack/ce8431719bda01502c785da813dd7e905ccba422/titles/wiiu/tdb.xml"
+        Platform.WII, Platform.GAMECUBE -> "https://raw.githubusercontent.com/qwell/romrack/ce8431719bda01502c785da813dd7e905ccba422/titles/wii/tdb.xml"
         else -> null
     }
 
@@ -130,8 +130,8 @@ object CoverProviders {
                                 "game" -> {
                                     val id = gameId.trim().uppercase(Locale.ROOT)
                                     val title = englishTitle.trim().ifBlank { gameName.trim() }
-                                    if (id.length in 5..16 && title.isNotBlank()) {
-                                        output.append(id).append(" = ").append(title.replace(Regex("\\\\s+"), " ")).append('\n')
+                                    if (id.length in 4..16 && title.isNotBlank()) {
+                                        output.append(id).append(" = ").append(title.replace(Regex("\\s+"), " ")).append('\n')
                                     }
                                     inGame = false
                                 }
@@ -185,7 +185,7 @@ object CoverProviders {
             if (split.size != 2) return@mapNotNull null
             val id = split[0].trim().uppercase(Locale.ROOT)
             val name = split[1].trim()
-            if (id.length !in 5..16 || name.isBlank()) return@mapNotNull null
+            if (id.length !in 4..16 || name.isBlank()) return@mapNotNull null
             val normalized = normalize(name)
             Entry(id, name, normalized, normalized.split(' ').filter { it.isNotBlank() })
         }.toList()
