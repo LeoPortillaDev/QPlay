@@ -829,6 +829,7 @@ class MainActivity : ComponentActivity() {
         var coverResults by remember { mutableStateOf<List<CoverCatalog.Hit>>(emptyList()) }
         var coverSearchToken by remember { mutableIntStateOf(0) }
         var coverExtension by remember { mutableStateOf("nsp") }
+        var coverPlatformOverride by remember { mutableStateOf<CoverProviders.Platform?>(null) }
 
         val avatarBitmap by produceState<ImageBitmap?>(null, avatarUri) {
             value = withContext(Dispatchers.IO) { decodeUri(avatarUri, 512) }
@@ -943,7 +944,7 @@ class MainActivity : ComponentActivity() {
             coverStatus = "Consultando catálogo público…"
             coverResults = emptyList()
             try {
-                val found = withContext(Dispatchers.IO) { CoverProviders.search(applicationContext, q, coverExtension) }
+                val found = withContext(Dispatchers.IO) { CoverProviders.search(applicationContext, q, coverExtension, platformOverride = coverPlatformOverride) }
                 coverResults = found
                 coverStatus = if (found.isEmpty()) "Nenhuma capa para “$q”. Tente só parte do nome, em inglês."
                 else "${found.size} capas encontradas"
@@ -1251,6 +1252,7 @@ class MainActivity : ComponentActivity() {
                             onSearchCover = {
                                 coverQuery = CoverCatalog.cleanQuery(draftTitle).ifBlank { draftTitle }
                                 coverExtension = e.nup?.fileName?.substringAfterLast('.', "")?.lowercase() ?: "nsp"
+                                coverPlatformOverride = null
                                 coverResults = emptyList()
                                 coverStatus = ""
                                 coverSearchToken++
@@ -1291,7 +1293,10 @@ class MainActivity : ComponentActivity() {
                     val e = editEntry
                     CoversPage(
                         gameName = e?.name.orEmpty(),
-                        platformLabel = CoverProviders.platformForExtension(coverExtension).label,
+                        platformLabel = (coverPlatformOverride ?: CoverProviders.platformForExtension(coverExtension)).label,
+                        isAmbiguousIso = coverExtension == "iso",
+                        selectedPlatform = coverPlatformOverride,
+                        onSelectPlatform = { coverPlatformOverride = it; coverResults = emptyList(); coverStatus = "" },
                         query = coverQuery,
                         onQuery = { coverQuery = it },
                         busy = coverBusy,

@@ -569,6 +569,9 @@ private fun CompactEditAction(
 fun CoversPage(
     gameName: String,
     platformLabel: String,
+    isAmbiguousIso: Boolean,
+    selectedPlatform: CoverProviders.Platform?,
+    onSelectPlatform: (CoverProviders.Platform) -> Unit,
     query: String,
     onQuery: (String) -> Unit,
     busy: Boolean,
@@ -591,6 +594,23 @@ fun CoversPage(
                     maxLength = 60, onSubmitted = onSearch, modifier = Modifier.weight(1f)
                 )
                 SwitchButton(if (busy) "Buscando…" else "Buscar", { search() }, icon = Icons.Rounded.Search, primary = true, enabled = query.isNotBlank() && !busy)
+            }
+            if (isAmbiguousIso) {
+                Text("ISO pode ser Wii U, Wii ou GameCube. Escolha a plataforma antes de buscar:", color = SwitchColors.Muted, fontSize = (u.value * 0.026f).sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(u * 0.012f)) {
+                    listOf(
+                        CoverProviders.Platform.WII_U,
+                        CoverProviders.Platform.WII,
+                        CoverProviders.Platform.GAMECUBE
+                    ).forEach { platform ->
+                        SwitchButton(
+                            platform.label,
+                            onClick = { onSelectPlatform(platform) },
+                            primary = selectedPlatform == platform,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (busy) {
