@@ -142,17 +142,32 @@ object CoverCatalog {
     /* ---------------------------- imagens ---------------------------- */
 
     private fun fetchBytes(url: String, readTimeout: Int = 20000): ByteArray {
-        val connection = URL(url).openConnection() as HttpURLConnection
-        connection.connectTimeout = 12000
-        connection.readTimeout = readTimeout
-        connection.setRequestProperty("User-Agent", "Switch-Android")
-        try {
-            val code = connection.responseCode
-            if (code !in 200..299) throw IllegalStateException("HTTP $code")
-            return connection.inputStream.use { it.readBytes() }
-        } finally {
-            connection.disconnect()
+        // URLs múltiplas são usadas somente pelo GameTDB: tenta região/formato
+        // alternativos em sequência e devolve os bytes da primeira imagem acessível.
+        val candidates = url.split('|').filter { it.isNotBlank() }
+        var lastError: Exception? = null
+        for (candidate in candidates) {
+            val connection = URL(candidate).openConnection() as HttpURLConnection
+            connection.connectTimeout = 7000
+            connection.readTimeout = readTimeout
+            connection.instanceFollowRedirects = true
+            connection.setRequestProperty("User-Agent", "QPlay-Android")
+            try {
+                val code = connection.responseCode
+                if (code !in 200..299) throw IllegalStateException("HTTP $code")
+                val bytes = connection.inputStream.use { it.readBytes() }
+                // Evita aceitar páginas HTML de erro servidas com status 200.
+                if (bytes.isNotEmpty() && BitmapFactory.Options().let { options ->
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) != null
+                }) return bytes
+                throw IllegalStateException("Resposta não é uma imagem válida")
+            } catch (error: Exception) {
+                lastError = error
+            } finally {
+                connection.disconnect()
+            }
         }
+        throw lastError ?: IllegalStateException("Nenhuma imagem encontrada")
     }
 
     private fun decode(bytes: ByteArray, maxSide: Int): Bitmap? {
