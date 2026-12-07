@@ -405,8 +405,12 @@ class SwitchWidgetLaunchActivity : Activity() {
                         val supported = known?.supportedExtensions ?: setOf("nsp", "xci", "nup")
                         extension in supported
                     }
-                val component = selected ?: fallbackComponent(extension, prefs)
+                val chosen = selected ?: fallbackComponent(extension, prefs)
                     ?: throw IllegalStateException("Nenhum emulador compatível foi encontrado para .$extension.")
+                // Se a Activity guardada/montada não existe nesse build (ex.: pacote dev.nxnative.android.peanuts),
+                // procura a entrada de frontend real do mesmo app. Quem já abre normalmente não passa por aqui.
+                val component = if (runCatching { packageManager.getActivityInfo(chosen, 0) }.isSuccess) chosen
+                    else frontendAlias(chosen.packageName) ?: chosen
 
                 val mime = when (extension) {
                     "nsp" -> "application/x-nx-nsp"
@@ -443,11 +447,24 @@ class SwitchWidgetLaunchActivity : Activity() {
                 startActivity(open)
             }
         } catch (e: Exception) {
-            val msg = if (e is SecurityException) "O emulador não permite abertura externa deste jogo." else e.message
+            val msg = when (e) {
+                is SecurityException -> "O emulador não permite abertura externa deste jogo."
+                is android.content.pm.PackageManager.NameNotFoundException -> "O app escolhido não tem uma entrada de abertura para frontends. Escolha outro em Personalizar jogo."
+                else -> e.message
+            }
             Toast.makeText(this, msg ?: "Não foi possível abrir este jogo.", Toast.LENGTH_LONG).show()
         }
         finish()
     }
+
+    private fun frontendAlias(pkg: String): ComponentName? = runCatching {
+        val names = packageManager.getPackageInfo(pkg, android.content.pm.PackageManager.GET_ACTIVITIES)
+            .activities.orEmpty().filter { it.exported }.map { it.name }
+        (names.firstOrNull { it == "$pkg.Launch" }
+            ?: names.firstOrNull { it.endsWith(".Launch") }
+            ?: names.firstOrNull { it == "dev.peanuts.launch.LaunchActivity" })
+            ?.let { ComponentName(pkg, it) }
+    }.getOrNull()
 
     private fun peanutsPackage(prefs: android.content.SharedPreferences): String? {
         val preferred = prefs.getString("peanuts_pkg", null)
