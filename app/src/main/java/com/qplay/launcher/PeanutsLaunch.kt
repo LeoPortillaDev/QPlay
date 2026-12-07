@@ -18,7 +18,8 @@ object PeanutsLaunch {
             val info = context.packageManager.getApplicationInfo(pkg, 0)
             context.packageManager.getApplicationLabel(info).toString()
         }.getOrDefault("")
-        return label.contains("Peanuts", true) || label.contains("Banana", true)
+        return label.contains("Peanuts", true) || label.contains("Banana", true) || label.contains("Cherry Native", true) ||
+            pkg.contains("cherry", true)
     }
 
     private fun documentToFilePath(uri: Uri): String? = runCatching {

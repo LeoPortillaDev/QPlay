@@ -609,7 +609,8 @@ class GameMenuAccessibilityService : AccessibilityService() {
         if (pkg in switchEmulatorPackages ||
             pkg == "dev.nxnative.android" ||
             pkg == "dev.bananative.android" ||
-            pkg == "dev.nxnative.android.play"
+            pkg == "dev.nxnative.android.play" ||
+            pkg.contains("cherry", true)
         ) return true
         // Builds personalizadas (ex.: Peanuts com outro nome de pacote): o QPlay grava o pacote que detectou
         // e o último emulador que ele mesmo abriu.

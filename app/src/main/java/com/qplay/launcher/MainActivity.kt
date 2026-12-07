@@ -237,6 +237,22 @@ class MainActivity : ComponentActivity() {
             .sortedWith(compareByDescending<InstalledApp> { it.isGame }.thenBy { it.name.lowercase() })
     }
 
+    /**
+     * Cherry Native (fork que junta Banana Native/Switch 2 e Peanuts Native/Switch 1). O applicationId depende do build,
+     * então é achado pelo nome/pacote e só vale se tiver o alias de frontend exportado (<pacote>.Launch, FRONTENDS.md).
+     */
+    private fun cherryComponents(): List<ComponentName> =
+        packageManager.getInstalledApplications(PackageManager.GET_META_DATA).mapNotNull { app ->
+            val label = runCatching { packageManager.getApplicationLabel(app).toString() }.getOrDefault("")
+            if (app.packageName == packageName ||
+                !(app.packageName.contains("cherry", true) || label.contains("Cherry Native", true))) return@mapNotNull null
+            listOf("${app.packageName}.Launch", "dev.peanuts.launch.LaunchActivity")
+                .map { ComponentName(app.packageName, it) }
+                .firstOrNull { c -> runCatching { packageManager.getActivityInfo(c, 0).exported }.getOrDefault(false) }
+        }
+
+    private fun isCherry(pkg: String): Boolean = cherryComponents().any { it.packageName == pkg }
+
     private fun peanutsPackage(): String? {
         val installed = packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
         return installed.firstOrNull { app ->
@@ -456,6 +472,7 @@ class MainActivity : ComponentActivity() {
             }.getOrDefault(false)
             if (available) known.add(peanuts)
         }
+        cherryComponents().forEach { c -> known.add(SwitchEmulator("Cherry Native", c.packageName, c.className)) }
         return known.distinctBy { it.pkg }
     }
 
@@ -525,6 +542,7 @@ class MainActivity : ComponentActivity() {
             }.getOrDefault(false)
             if (valid) result["$pkg/$activity"] = NupHandler(label, pkg, activity, null)
         }
+        cherryComponents().forEach { c -> result["${c.packageName}/${c.className}"] = NupHandler("Cherry Native", c.packageName, c.className, null) }
 
         // Também exclui qualquer emulador que tenha sido detectado dinamicamente para NSP/XCI.
         // Isso cobre versões/variantes cujo packageId não esteja no cadastro fixo.
@@ -693,7 +711,7 @@ class MainActivity : ComponentActivity() {
             toast(message, long = true)
             return
         }
-        val isPeanuts = emulator.pkg in peanutsPackages || emulator.pkg == peanutsPackage()
+        val isPeanuts = emulator.pkg in peanutsPackages || emulator.pkg == peanutsPackage() || isCherry(emulator.pkg)
         val intent = if (isPeanuts && extension in setOf("nsp", "xci")) {
             peanutsFrontendIntent(emulator.pkg, game)
         } else Intent(emulator.launchAction).apply {
