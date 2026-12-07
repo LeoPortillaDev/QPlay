@@ -22,6 +22,15 @@ object PeanutsLaunch {
             pkg.contains("cherry", true)
     }
 
+    /** Cherry Native: mesmo contrato de frontend, mas o alias abre numa tarefa própria (exige NEW_TASK, como na biblioteca). */
+    fun isCherry(context: Context, pkg: String): Boolean {
+        if (pkg.contains("cherry", true)) return true
+        val label = runCatching {
+            context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(pkg, 0)).toString()
+        }.getOrDefault("")
+        return label.contains("Cherry Native", true)
+    }
+
     private fun documentToFilePath(uri: Uri): String? = runCatching {
         if (uri.authority != "com.android.externalstorage.documents") return null
         val id = android.provider.DocumentsContract.getDocumentId(uri)
@@ -52,12 +61,12 @@ object PeanutsLaunch {
         }
     }.getOrNull()
 
-    fun frontendIntent(context: Context, pkg: String, uri: Uri, fileName: String): Intent {
+    fun frontendIntent(context: Context, pkg: String, uri: Uri, fileName: String, withTitleId: Boolean = true): Intent {
         val pm = context.packageManager
         val alias = ComponentName(pkg, "$pkg.Launch")
         val legacy = ComponentName(pkg, "dev.peanuts.launch.LaunchActivity")
         val target = if (runCatching { pm.getActivityInfo(alias, 0) }.isSuccess) alias else legacy
-        val titleId = Regex("\\[([0-9a-fA-F]{16})\\]").find(fileName)?.groupValues?.getOrNull(1)
+        val titleId = if (!withTitleId) null else Regex("\\[([0-9a-fA-F]{16})\\]").find(fileName)?.groupValues?.getOrNull(1)
             ?: if (fileName.endsWith(".nsp", true)) nspTitleId(context, uri) else null
         return Intent(Intent.ACTION_VIEW).apply {
             component = target

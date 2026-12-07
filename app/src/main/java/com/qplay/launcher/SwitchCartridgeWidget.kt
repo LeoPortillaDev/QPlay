@@ -422,7 +422,10 @@ class SwitchWidgetLaunchActivity : Activity() {
                 val emulator = switchEmulators.firstOrNull {
                     it.pkg == component.packageName && it.activity == component.className
                 }
-                val open = if (extension in setOf("nsp", "xci") && PeanutsLaunch.isPeanuts(this, component.packageName)) {
+                val open = if (PeanutsLaunch.isCherry(this, component.packageName)) {
+                    // Cherry Native (.nup/.nsp/.xci): alias de frontend com NEW_TASK + caminho em "game", como a biblioteca.
+                    PeanutsLaunch.frontendIntent(this, component.packageName, uri, fileName, withTitleId = extension != "nup")
+                } else if (extension in setOf("nsp", "xci") && PeanutsLaunch.isPeanuts(this, component.packageName)) {
                     // Peanuts/Banana: contrato de frontend (alias Launch + extras game/title_id), igual à biblioteca.
                     PeanutsLaunch.frontendIntent(this, component.packageName, uri, fileName)
                 } else Intent(emulator?.launchAction ?: Intent.ACTION_VIEW).apply {
