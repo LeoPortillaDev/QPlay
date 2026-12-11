@@ -21,7 +21,7 @@ import java.text.Normalizer
 object CoverCatalog {
     data class Hit(val name: String, val url: String)
 
-    private class Item(val name: String, val norm: String, val words: List<String>, val url: String)
+    private class Item(val name: String, val norm: String, val words: List<String>, val url: String, val id: String = "")
 
     private const val CATALOG_URL = "https://raw.githubusercontent.com/Marxally/switchicons/main/data.json"
     private const val ICON_PREFIX = "https://img-eshop.cdn.nintendo.net/i/"
@@ -97,10 +97,30 @@ object CoverCatalog {
             if (name.isEmpty() || ref.isEmpty()) continue
             val norm = normalize(name)
             val url = if (ref.startsWith("http", ignoreCase = true)) ref else "$ICON_PREFIX$ref.jpg"
-            parsed.add(Item(name, norm, norm.split(' ').filter { it.isNotEmpty() }, url))
+            val id = entry.optString(0).trim().takeIf { it.matches(Regex("[0-9A-Fa-f]{16}")) }?.uppercase().orEmpty()
+            parsed.add(Item(name, norm, norm.split(' ').filter { it.isNotEmpty() }, url, id))
         }
         items = parsed
         return parsed
+    }
+
+    /**
+     * Title ID de um jogo pelo nome (catálogo público; não lê o arquivo nem usa chaves). Só responde quando há uma
+     * única resposta segura: só jogos base (ID terminado em 000), sem demo/upgrade/kiosk/torneio, e o nome igual ao
+     * pedido ou o único mais curto que começa com ele. Nome ambíguo ("Mario Kart", "Zelda") devolve null.
+     * Bloqueante: chame de Dispatchers.IO.
+     */
+    fun titleIdByName(context: Context, rawName: String): String? {
+        val query = normalize(cleanQuery(rawName).ifBlank { rawName })
+        if (query.length < 3) return null
+        val extras = setOf("demo", "upgrade", "kiosk", "tournament", "trial", "beta", "dlc", "pass")
+        val cands = loadItems(context).filter { it.id.endsWith("000") && it.words.none { w -> w in extras } &&
+            (it.norm == query || it.norm.startsWith("$query ")) }
+        if (cands.isEmpty()) return null
+        val exact = cands.filter { it.norm == query }.map { it.id }.distinct()
+        if (exact.isNotEmpty()) return exact.singleOrNull()
+        val minimal = cands.filter { c -> cands.none { o -> o.norm != c.norm && c.norm.startsWith(o.norm + " ") } }
+        return minimal.map { it.id }.distinct().singleOrNull()
     }
 
     /**

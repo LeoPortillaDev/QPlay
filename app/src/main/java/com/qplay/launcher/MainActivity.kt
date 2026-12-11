@@ -643,12 +643,12 @@ class MainActivity : ComponentActivity() {
         }
     }.getOrNull()
 
-    private fun peanutsFrontendIntent(pkg: String, game: NupGame): Intent {
+    private fun peanutsFrontendIntent(pkg: String, game: NupGame, manualTitleId: String? = null): Intent {
         val alias = ComponentName(pkg, "$pkg.Launch")
         val legacy = ComponentName(pkg, "dev.peanuts.launch.LaunchActivity")
         val target = if (runCatching { packageManager.getActivityInfo(alias, 0) }.isSuccess) alias else legacy
         val path = documentToFilePath(game.uri)
-        val titleId = Regex("\\[([0-9a-fA-F]{16})\\]").find(game.fileName)?.groupValues?.getOrNull(1)
+        val titleId = manualTitleId ?: Regex("\\[([0-9a-fA-F]{16})\\]").find(game.fileName)?.groupValues?.getOrNull(1)
             ?: if (game.fileName.endsWith(".nsp", true)) nspTitleId(game.uri) else null
         return Intent(Intent.ACTION_VIEW).apply {
             component = target
@@ -713,7 +713,10 @@ class MainActivity : ComponentActivity() {
         }
         val isPeanuts = emulator.pkg in peanutsPackages || emulator.pkg == peanutsPackage() || isCherry(emulator.pkg)
         val intent = if (isPeanuts && extension in setOf("nsp", "xci")) {
-            peanutsFrontendIntent(emulator.pkg, game)
+            peanutsFrontendIntent(emulator.pkg, game,
+                listOf("edit_title_id_$key", "auto_title_id_$key")
+                    .map { prefsLib.getString(it, "").orEmpty() }
+                    .firstOrNull { it.matches(Regex("[0-9A-Fa-f]{16}")) }?.uppercase())
         } else Intent(emulator.launchAction).apply {
             component = ComponentName(emulator.pkg, emulator.activity)
             if (emulator.extraName != null) putExtra(emulator.extraName, game.uri.toString())
@@ -914,6 +917,7 @@ class MainActivity : ComponentActivity() {
         var draftGroup by remember { mutableStateOf("") }
         var draftEmulator by remember { mutableStateOf("") }
         var draftNupApp by remember { mutableStateOf("") }
+        var draftTitleId by remember { mutableStateOf("") }
         var defaultEmulator by remember { mutableStateOf(prefs.getString("default_emulator", "") ?: "") }
         var defaultNupApp by remember { mutableStateOf(prefs.getString("default_nup_app", "") ?: "") }
         val emulatorOptions = remember(refreshToken) {
@@ -1079,6 +1083,21 @@ class MainActivity : ComponentActivity() {
             games.map { Entry(it.uri.toString(), it.name, nup = it) } +
                 apps.filter { it.packageName in selectedApps }.map { Entry(it.packageName, it.name, pkg = it.packageName) }
         }
+        // Title ID automático dos .xci (o ID não dá para ler do arquivo): vem do catálogo público, pelo nome. Só guarda se for único.
+        LaunchedEffect(entries, titleMap) {
+            withContext(Dispatchers.IO) {
+                entries.forEach { e ->
+                    val file = e.nup?.fileName ?: return@forEach
+                    if (!file.endsWith(".xci", true)) return@forEach
+                    if (prefs.getString("edit_title_id_" + e.key, "").orEmpty().isNotBlank()) return@forEach
+                    if (prefs.getString("auto_title_id_" + e.key, "").orEmpty().isNotBlank()) return@forEach
+                    if (Regex("\\[[0-9a-fA-F]{16}\\]").containsMatchIn(file)) return@forEach
+                    val id = runCatching { CoverCatalog.titleIdByName(applicationContext, file.substringBeforeLast('.')) }.getOrNull()
+                        ?: titleMap[e.key]?.let { t -> runCatching { CoverCatalog.titleIdByName(applicationContext, t) }.getOrNull() }
+                    if (id != null) prefs.edit().putString("auto_title_id_" + e.key, id).apply()
+                }
+            }
+        }
         LaunchedEffect(entries, titleMap, coverMap) {
             val catalog = JSONArray()
             entries.forEach { entry ->
@@ -1112,6 +1131,7 @@ class MainActivity : ComponentActivity() {
             draftGroup = groupMap[e.key].orEmpty()
             draftEmulator = prefs.getString("edit_emu_" + e.key, "").orEmpty()
             draftNupApp = prefs.getString("edit_nup_app_" + e.key, "").orEmpty()
+            draftTitleId = prefs.getString("edit_title_id_" + e.key, "").orEmpty()
             draftFavorite = e.key in favoriteKeys
             screen = Screen.Edit
         }
@@ -1357,6 +1377,8 @@ class MainActivity : ComponentActivity() {
                             nupOptions = nupOptions,
                             draftNupApp = draftNupApp,
                             onDraftNupApp = { draftNupApp = it },
+                            draftTitleId = draftTitleId,
+                            onDraftTitleId = { draftTitleId = it.filter { c -> c.isLetterOrDigit() }.take(16).uppercase() },
                             favorite = draftFavorite, onFavorite = { draftFavorite = it },
                             cover = editCover,
                             onSearchCover = {
@@ -1390,6 +1412,7 @@ class MainActivity : ComponentActivity() {
                                     .putString("group_" + e.key, group)
                                     .putString("edit_emu_" + e.key, if (e.pkg != null) "" else draftEmulator)
                                     .putString("edit_nup_app_" + e.key, if (e.pkg != null) "" else draftNupApp)
+                                    .putString("edit_title_id_" + e.key, draftTitleId.takeIf { it.matches(Regex("[0-9A-F]{16}")) && e.pkg == null }.orEmpty())
                                     .putStringSet("favorites", favoriteKeys)
                                     .apply()
                                 screen = Screen.Home

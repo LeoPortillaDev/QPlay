@@ -61,12 +61,12 @@ object PeanutsLaunch {
         }
     }.getOrNull()
 
-    fun frontendIntent(context: Context, pkg: String, uri: Uri, fileName: String, withTitleId: Boolean = true): Intent {
+    fun frontendIntent(context: Context, pkg: String, uri: Uri, fileName: String, withTitleId: Boolean = true, titleIdOverride: String? = null): Intent {
         val pm = context.packageManager
         val alias = ComponentName(pkg, "$pkg.Launch")
         val legacy = ComponentName(pkg, "dev.peanuts.launch.LaunchActivity")
         val target = if (runCatching { pm.getActivityInfo(alias, 0) }.isSuccess) alias else legacy
-        val titleId = if (!withTitleId) null else Regex("\\[([0-9a-fA-F]{16})\\]").find(fileName)?.groupValues?.getOrNull(1)
+        val titleId = if (!withTitleId) null else titleIdOverride ?: Regex("\\[([0-9a-fA-F]{16})\\]").find(fileName)?.groupValues?.getOrNull(1)
             ?: if (fileName.endsWith(".nsp", true)) nspTitleId(context, uri) else null
         return Intent(Intent.ACTION_VIEW).apply {
             component = target

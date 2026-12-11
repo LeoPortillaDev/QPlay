@@ -426,12 +426,16 @@ class SwitchWidgetLaunchActivity : Activity() {
                 val emulator = switchEmulators.firstOrNull {
                     it.pkg == component.packageName && it.activity == component.className
                 }
+                // Title ID digitado em Personalizar jogo (opcional; útil para .xci, cujo ID não dá para ler do arquivo).
+                val manualTitleId = listOf("edit_title_id_$key", "auto_title_id_$key")
+                    .map { prefs.getString(it, "").orEmpty() }
+                    .firstOrNull { it.matches(Regex("[0-9A-Fa-f]{16}")) }?.uppercase()
                 val open = if (PeanutsLaunch.isCherry(this, component.packageName)) {
                     // Cherry Native (.nup/.nsp/.xci): alias de frontend com NEW_TASK + caminho em "game", como a biblioteca.
-                    PeanutsLaunch.frontendIntent(this, component.packageName, uri, fileName, withTitleId = extension != "nup")
+                    PeanutsLaunch.frontendIntent(this, component.packageName, uri, fileName, withTitleId = extension != "nup", titleIdOverride = manualTitleId)
                 } else if (extension in setOf("nsp", "xci") && PeanutsLaunch.isPeanuts(this, component.packageName)) {
                     // Peanuts/Banana: contrato de frontend (alias Launch + extras game/title_id), igual à biblioteca.
-                    PeanutsLaunch.frontendIntent(this, component.packageName, uri, fileName)
+                    PeanutsLaunch.frontendIntent(this, component.packageName, uri, fileName, titleIdOverride = manualTitleId)
                 } else Intent(emulator?.launchAction ?: Intent.ACTION_VIEW).apply {
                     this.component = component
                     if (emulator?.extraName != null) {

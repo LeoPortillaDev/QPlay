@@ -385,6 +385,8 @@ fun EditPage(
     nupOptions: List<EmulatorOption>,
     draftNupApp: String,
     onDraftNupApp: (String) -> Unit,
+    draftTitleId: String = "",
+    onDraftTitleId: (String) -> Unit = {},
     favorite: Boolean,
     onFavorite: (Boolean) -> Unit,
     cover: ImageBitmap?,
@@ -486,6 +488,14 @@ fun EditPage(
                             } else {
                                 Text("Escolha qual aplicativo deve abrir este jogo (.NSP/.XCI). Automático segue o padrão das configurações.", color = SwitchColors.Muted, fontSize = (u.value * 0.026f).sp)
                                 EmulatorOptionGrid(emulatorOptions, draftEmulator, onDraftEmulator, u)
+                                if (!isAndroidNative) {
+                                    Text("Title ID (opcional): para .XCI no Peanuts/Cherry, informe o Title ID que o app mostra para este jogo (16 caracteres). O QPlay o envia junto e o app abre o jogo já adicionado.", color = SwitchColors.Muted, fontSize = (u.value * 0.026f).sp)
+                                    SwitchTextField(
+                                        label = "Title ID", value = draftTitleId, onValueChange = onDraftTitleId,
+                                        title = "Insira o Title ID.", subtitle = "16 dígitos hexadecimais. Ex.: 0100XXXXXXXXXXXX.",
+                                        maxLength = 16, modifier = Modifier.fillMaxWidth(0.88f)
+                                    )
+                                }
                             }
                         }
                         "Favoritos" -> {
